@@ -121,6 +121,9 @@ struct RootView: View {
             SyncSheet()
                 .environmentObject(store)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .showSyncSettings)) { _ in
+            showSyncSheet = true
+        }
         .sheet(isPresented: $showRSSSheet) {
             RSSSheet()
                 .environmentObject(store)
@@ -322,6 +325,7 @@ struct GlassCapsule: ViewModifier {
 
 extension Notification.Name {
     static let focusSidebarSearch = Notification.Name("focusSidebarSearch")
+    static let showSyncSettings = Notification.Name("showSyncSettings")
 }
 
 struct SidebarRow: View {

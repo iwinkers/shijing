@@ -58,6 +58,10 @@ struct DailyNewsApp: App {
                     set: { cloud.setEnabled($0) }
                 ))
                 Divider()
+                Button("同步设置…") {
+                    NotificationCenter.default.post(name: .showSyncSettings, object: nil)
+                }
+                .keyboardShortcut(",", modifiers: .command)
                 Button("同步数据") { store.syncFromURL() }
                     .keyboardShortcut("r", modifiers: .command)
                 Button("打开网页版") { NSWorkspace.shared.open(Theme.siteURL) }
