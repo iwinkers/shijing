@@ -289,16 +289,43 @@ final class DataStore {
 
     /// 某日（YYYY-MM-DD）的足球篮球比赛
     func matches(on day: String) -> [Match] { matches.filter { $0.date == day } }
-    /// 某日乒乓球赛事
+    /// 某日乒乓球赛事（结果按日缓存，日历来回翻月/点日期不用重复解析日期）
     func ppEvents(on day: String) -> [PpEvent] {
-        ppEvents.filter {
+        if let cached = ppDayCache[day] { return cached }
+        let result = ppEvents.filter {
             guard let s = $0.start, let e = $0.end,
                   let sd = DateFormatter.short.date(from: s),
                   let ed = DateFormatter.short.date(from: e),
                   let d = DateFormatter.short.date(from: day) else { return false }
             return d >= sd && d <= ed
         }
+        ppDayCache[day] = result
+        return result
     }
+
+    private var ppDayCache: [String: [PpEvent]] = [:]
+
+    /// 有赛事的日期集合，一次算好：日历一个月 30 格不再逐格扫描 100+ 场赛事解析日期
+    private(set) lazy var eventDays: Set<String> = {
+        var days = Set<String>()
+        for m in matches where !(m.date ?? "").isEmpty { days.insert(m.date!) }
+        let cal = Calendar.current
+        for e in ppEvents {
+            guard let s = e.start, let en = e.end,
+                  let sd = DateFormatter.short.date(from: s),
+                  let ed = DateFormatter.short.date(from: en) else { continue }
+            var d = sd
+            var guardCount = 0
+            while d <= ed && guardCount < 400 {
+                days.insert(DateFormatter.short.string(from: d))
+                d = cal.date(byAdding: .day, value: 1, to: d) ?? ed.addingTimeInterval(1)
+                guardCount += 1
+            }
+        }
+        return days
+    }()
+
+    func hasEvents(on day: String) -> Bool { eventDays.contains(day) }
 }
 
 extension DateFormatter {

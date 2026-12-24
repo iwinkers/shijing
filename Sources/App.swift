@@ -5,6 +5,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        // 体育数据在后台先解析好，避免第一次点体育栏目时才在主线程解 275KB JSON
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = DataStore.shared.news.count
+        }
         // 各栏目已不再在左上角显示栏目名与条数，标题栏只保留红绿灯，不显示窗口标题
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             for window in NSApp.windows where window.canBecomeMain {

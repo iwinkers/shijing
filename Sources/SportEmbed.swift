@@ -26,6 +26,10 @@ final class SportPanelHost: NSView {
     private var scroll: NSScrollView!
     private var container: PanelContainer!
     private var currentPanel: NSView?
+    /// 各栏目面板建一次就留着复用：来回点体育栏目不再反复重建卡片树
+    private var panelCache: [String: NSView] = [:]
+    /// 正在等待异步构建的栏目 key，用来丢弃过期构建
+    private var pendingKey: String?
     /// 持有详情弹层，避免被释放
     private var sheets: [NSWindowController] = []
 
@@ -101,13 +105,30 @@ final class SportPanelHost: NSView {
     }
 
     func show(key: String) {
-        currentPanel?.removeFromSuperview()
-        let panel = makePanel(for: key)
-        currentPanel = panel
-        container.setPanel(panel)
+        pendingKey = key
         // 切过来时滚动条复位，避免沿用上一个栏目的偏移
         scroll.contentView.scroll(to: .zero)
         scroll.reflectScrolledClipView(scroll.contentView)
+
+        if let cached = panelCache[key] {
+            currentPanel?.removeFromSuperview()
+            currentPanel = cached
+            container.restorePanel(cached)
+            return
+        }
+
+        // 没缓存：先把旧面板撤掉，让侧边栏点击立刻得到反馈，面板在本轮事件结束后再建
+        currentPanel?.removeFromSuperview()
+        currentPanel = nil
+        container.clearPanel()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.pendingKey == key else { return }
+            let panel = self.makePanel(for: key)
+            self.panelCache[key] = panel
+            guard self.pendingKey == key else { return }
+            self.currentPanel = panel
+            self.container.setPanel(panel)
+        }
     }
 
     private func makePanel(for key: String) -> NSView {
@@ -149,6 +170,9 @@ final class SportPanelHost: NSView {
 final class PanelContainer: NSView {
     private var panel: NSView?
     private let inset: CGFloat = 28
+    /// 上次排版结果：宽度和高度都没变就不用重新量高度（Auto Layout 测量很贵）
+    private var lastWidth: CGFloat = 0
+    private var lastHeight: CGFloat = 0
 
     override var isFlipped: Bool { true }
 
@@ -159,25 +183,52 @@ final class PanelContainer: NSView {
         }
     }
 
+    func clearPanel() {
+        panel?.removeFromSuperview()
+        panel = nil
+        lastWidth = 0
+        lastHeight = 0
+        setFrameSize(NSSize(width: bounds.width, height: 0))
+    }
+
     func setPanel(_ v: NSView) {
+        panel?.removeFromSuperview()
+        panel = v
+        lastWidth = 0
+        v.translatesAutoresizingMaskIntoConstraints = true
+        addSubview(v)
+        relayout(width: bounds.width)
+    }
+
+    /// 复用一个已经量好高度的缓存面板：尺寸没变就直接挂回去，不再跑 Auto Layout 测量
+    func restorePanel(_ v: NSView) {
+        panel?.removeFromSuperview()
         panel = v
         v.translatesAutoresizingMaskIntoConstraints = true
         addSubview(v)
+        let w = max(bounds.width - inset * 2, 320)
+        if lastHeight > 0, abs(lastWidth - bounds.width) < 0.5, abs(v.frame.width - w) < 0.5 {
+            v.frame = NSRect(x: inset, y: 20, width: w, height: max(v.frame.height, 10))
+            setFrameSize(NSSize(width: lastWidth, height: lastHeight))
+            return
+        }
+        lastWidth = 0
         relayout(width: bounds.width)
     }
 
     func relayout(width: CGFloat) {
         guard let p = panel, width > 0 else { return }
         let w = max(width - inset * 2, 320)
-        p.frame = NSRect(x: inset, y: 20, width: w, height: 10)
+        p.frame = NSRect(x: inset, y: 20, width: w, height: max(p.frame.height, 10))
         p.layoutSubtreeIfNeeded()
-        let h = p.fittingSize.height
+        let h = max(p.fittingSize.height, 10)
+        p.frame = NSRect(x: inset, y: 20, width: w, height: h)
 
-        p.frame = NSRect(x: inset, y: 20, width: w, height: max(h, 10))
-
-        setFrameSize(NSSize(width: width, height: max(h, 10) + 48))
-
-
+        let total = h + 48
+        guard abs(lastWidth - width) > 0.5 || abs(lastHeight - total) > 0.5 else { return }
+        lastWidth = width
+        lastHeight = total
+        setFrameSize(NSSize(width: width, height: total))
     }
 }
 

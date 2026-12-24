@@ -109,7 +109,7 @@ final class CalendarPanel: NSView {
         for _ in 0..<lead { cells.append(NSView()) }
         for d in 1...days {
             let k = key(calY, calM, d)
-            let has = !DataStore.shared.matches(on: k).isEmpty || !DataStore.shared.ppEvents(on: k).isEmpty
+            let has = DataStore.shared.hasEvents(on: k)
             let btn = NSButton(title: "\(d)", target: self, action: #selector(dayTapped(_:)))
             btn.identifier = NSUserInterfaceItemIdentifier(k)
             btn.bezelStyle = .regularSquare
