@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.37"
+    static let appVersion = "1.38"
 }
 
 // MARK: - 根视图
@@ -315,16 +315,6 @@ struct SidebarRow: View {
     }
 
     var body: some View {
-        Group {
-            if count > 0 {
-                rowLabel.badge(count)
-            } else {
-                rowLabel
-            }
-        }
-    }
-
-    private var rowLabel: some View {
         HStack(spacing: 9) {
             Image(systemName: symbol)
                 .font(.system(size: 15))
@@ -333,6 +323,16 @@ struct SidebarRow: View {
             Text(title)
                 .font(.system(size: 15))
                 .lineLimit(1)
+            Spacer(minLength: 6)
+            if count > 0 {
+                Text("\(count)")
+                    .font(.system(size: 12.5))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color.secondary.opacity(0.16)))
+            }
         }
         .padding(.vertical, 7)
         .contentShape(Rectangle())
