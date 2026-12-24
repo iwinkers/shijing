@@ -55,6 +55,8 @@ final class NewsStore: ObservableObject {
                                               object: nil, queue: .main) { _ in
             Task { @MainActor in NewsStore.shared.scanInbox() }
         }
+        // 初始化结束（shared 已就绪）后再启动 iCloud 同步
+        DispatchQueue.main.async { CloudSync.shared.start() }
     }
 
     /// 收件箱：把 JSON 丢进 inbox 目录即自动并入本地库，导入后移到 已导入/
@@ -139,6 +141,7 @@ final class NewsStore: ObservableObject {
             let data = try enc.encode(items)
             try data.write(to: dbURL, options: .atomic)
             rebuildUnread()
+            CloudSync.shared.localDidChange()
         } catch {
             status = "保存失败：\(error.localizedDescription)"
         }
@@ -185,9 +188,13 @@ final class NewsStore: ObservableObject {
         guard removed > 0 else { return 0 }
         // 已读记录只保留仍在库里的 id
         let live = Set(items.map(\.id))
-        let stale = readIDs.subtracting(live)
+        let stale = Set(readStamps.keys).union(unreadStamps.keys).subtracting(live)
         if !stale.isEmpty {
-            readIDs.subtract(stale)
+            for id in stale {
+                readStamps.removeValue(forKey: id)
+                unreadStamps.removeValue(forKey: id)
+            }
+            recomputeReadIDs()
             saveRead()
         }
         status = "已清理 \(removed) 条过期内容，共 \(items.count) 条"
@@ -217,6 +224,69 @@ final class NewsStore: ObservableObject {
 
     private static func key(_ it: NewsItem) -> String {
         "\(it.category)|\(it.title)|\(it.publishDate)"
+    }
+
+    // MARK: 云同步支撑（供 CloudSync 调用）
+
+    func decodeCloudData(_ data: Data) -> [NewsItem]? { decodeItems(data) }
+
+    /// 当前新闻库序列化（与本地 news.json 同格式），用于上传 iCloud
+    func cloudNewsData() -> Data? {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        return try? enc.encode(items)
+    }
+
+    /// 把云端新闻并入本地：按去重键取并集，同键取内容更完整的版本
+    /// 返回新增条数
+    @discardableResult
+    func absorbCloudNews(_ incoming: [NewsItem]) -> Int {
+        var map: [String: NewsItem] = [:]
+        for it in items { map[Self.key(it)] = it }
+        var added = 0
+        var replaced = false
+        for it in incoming {
+            let k = Self.key(it)
+            if let old = map[k] {
+                if Self.isRicher(it, than: old) {
+                    map[k] = it
+                    replaced = true
+                }
+            } else {
+                map[k] = it
+                added += 1
+            }
+        }
+        guard added > 0 || replaced else { return 0 }
+        items = sorted(Array(map.values))
+        pruneExpired()
+        save()
+        return added
+    }
+
+    private static func isRicher(_ a: NewsItem, than b: NewsItem) -> Bool {
+        if a.content.count != b.content.count { return a.content.count > b.content.count }
+        if a.summary.count != b.summary.count { return a.summary.count > b.summary.count }
+        return false
+    }
+
+    /// 合并云端已读状态：同一条目取更晚的那次操作
+    @discardableResult
+    func absorbCloudRead(read: [String: Double], unread: [String: Double]) -> Bool {
+        var changed = false
+        for (id, t) in read where (readStamps[id] ?? -1) < t {
+            readStamps[id] = t
+            changed = true
+        }
+        for (id, t) in unread where (unreadStamps[id] ?? -1) < t {
+            unreadStamps[id] = t
+            changed = true
+        }
+        guard changed else { return false }
+        recomputeReadIDs()
+        saveRead()
+        rebuildUnread()
+        return true
     }
 
     // MARK: 同步
@@ -267,30 +337,63 @@ final class NewsStore: ObservableObject {
     }
 
     // MARK: 已读
+    //
+    // 已读状态按条目分别记「最后一次标已读」和「最后一次标未读」的时间，
+    // 多机同步时取更晚的那次操作，标已读、标未读都能双向传播。
+
+    /// 最后一次标为已读的时间
+    private var readStamps: [String: Double] = [:]
+    /// 最后一次标为未读的时间
+    private var unreadStamps: [String: Double] = [:]
 
     private func loadRead() {
-        guard let data = try? Data(contentsOf: readURL),
-              let ids = try? JSONDecoder().decode([String].self, from: data) else { return }
-        readIDs = Set(ids)
+        guard let data = try? Data(contentsOf: readURL) else { return }
+        if let payload = CloudReadPayload.decode(data) {
+            readStamps = payload.read
+            unreadStamps = payload.unread
+        }
+        recomputeReadIDs()
+        // 旧版是纯 id 数组，读进来后统一升成带时间戳的新格式
+        if (try? JSONDecoder().decode(CloudReadPayload.self, from: data)) == nil {
+            saveRead()
+        }
+    }
+
+    /// 按时间戳重算「已读」集合：标已读晚于标未读才算已读
+    private func recomputeReadIDs() {
+        var ids: Set<String> = []
+        for (id, t) in readStamps where t > (unreadStamps[id] ?? -Double.greatestFiniteMagnitude) {
+            ids.insert(id)
+        }
+        readIDs = ids
     }
 
     private func saveRead() {
-        guard let data = try? JSONEncoder().encode(Array(readIDs)) else { return }
+        guard let payload = cloudReadSnapshot(),
+              let data = try? JSONEncoder().encode(payload) else { return }
         try? data.write(to: readURL, options: .atomic)
+        CloudSync.shared.localDidChange()
+    }
+
+    /// 云同步用：当前已读状态快照
+    func cloudReadSnapshot() -> CloudReadPayload? {
+        CloudReadPayload(read: readStamps, unread: unreadStamps)
     }
 
     func isRead(_ id: String) -> Bool { readIDs.contains(id) }
 
     func markRead(_ id: String) {
         guard !id.isEmpty, !readIDs.contains(id) else { return }
-        readIDs.insert(id)
+        readStamps[id] = Date().timeIntervalSince1970
+        recomputeReadIDs()
         saveRead()
         rebuildUnread()
     }
 
     func markUnread(_ id: String) {
         guard readIDs.contains(id) else { return }
-        readIDs.remove(id)
+        unreadStamps[id] = Date().timeIntervalSince1970
+        recomputeReadIDs()
         saveRead()
         rebuildUnread()
     }
@@ -298,7 +401,9 @@ final class NewsStore: ObservableObject {
     func markAllRead(category: String) {
         let ids = items.filter { $0.category == category }.map(\.id)
         guard !ids.isEmpty else { return }
-        readIDs.formUnion(ids)
+        let now = Date().timeIntervalSince1970
+        for id in ids { readStamps[id] = now }
+        recomputeReadIDs()
         saveRead()
         rebuildUnread()
         status = "已全部标为已读"
@@ -307,7 +412,9 @@ final class NewsStore: ObservableObject {
     func markAllUnread(category: String) {
         let ids = items.filter { $0.category == category }.map(\.id)
         guard !ids.isEmpty else { return }
-        readIDs.subtract(ids)
+        let now = Date().timeIntervalSince1970
+        for id in ids { unreadStamps[id] = now }
+        recomputeReadIDs()
         saveRead()
         rebuildUnread()
         status = "已全部标为未读"

@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.31"
+    static let appVersion = "1.32"
 }
 
 // MARK: - 根视图
@@ -156,6 +156,7 @@ struct SidebarView: View {
     @FocusState private var searchFocused: Bool
 
     @ObservedObject private var rss = RSSStore.shared
+    @ObservedObject private var cloud = CloudSync.shared
     @State private var showRSSSheet = false
 
     private var counts: [String: Int] { store.unreadCounts }
@@ -167,6 +168,7 @@ struct SidebarView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
             sidebarList
+            cloudFooter
         }
         .sheet(isPresented: $showRSSSheet) {
             RSSSheet()
@@ -240,6 +242,32 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .contentMargins(.top, 2, for: .scrollContent)
+    }
+
+    /// 底部一行 iCloud 同步状态，点按立即合并一次
+    private var cloudFooter: some View {
+        VStack(spacing: 0) {
+            Divider()
+            Button {
+                cloud.syncNow()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: cloud.enabled ? "icloud" : "icloud.slash")
+                        .font(.system(size: 11))
+                    Text(cloud.statusLine)
+                        .font(.system(size: 11))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 15)
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!cloud.enabled)
+            .help(cloud.enabled ? "点按立即与 iCloud 同步一次" : "iCloud 同步已关闭")
+        }
     }
 
     private var searchField: some View {
@@ -667,6 +695,7 @@ struct BlockView: View {
 
 struct SyncSheet: View {
     @EnvironmentObject private var store: NewsStore
+    @ObservedObject private var cloud = CloudSync.shared
     @Environment(\.dismiss) private var dismiss
     @State private var urlText = ""
 
@@ -678,6 +707,25 @@ struct SyncSheet: View {
                               prompt: Text("https://example.com/news.json"))
                 } footer: {
                     Text("填写一个可直接下载的 JSON 地址（新闻数组，或含 items / data / records 字段的对象）。保存后点工具栏的「同步」从该地址拉取并合并进本地库。")
+                }
+                Section {
+                    Toggle("通过 iCloud 同步", isOn: Binding(
+                        get: { cloud.enabled },
+                        set: { cloud.setEnabled($0) }
+                    ))
+                    LabeledContent("状态", value: cloud.statusLine)
+                    LabeledContent("同步目录") {
+                        Text(cloud.folderURL?.path ?? "未找到 iCloud 云盘")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                    }
+                } header: {
+                    Text("iCloud")
+                } footer: {
+                    Text("新闻库与已读状态会写进 iCloud 云盘「市井」文件夹，登录同一 Apple ID 的其他 Mac 打开本应用即自动合并；新闻只增不丢，已读状态按最后一次操作取新。")
                 }
                 Section {
                     LabeledContent("本地库", value: "\(store.items.count) 条")
@@ -701,7 +749,7 @@ struct SyncSheet: View {
             }
             .padding(12)
         }
-        .frame(width: 480, height: 300)
+        .frame(width: 480, height: 430)
         .onAppear { urlText = store.syncURL }
     }
 }

@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct DailyNewsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = NewsStore.shared
+    @StateObject private var cloud = CloudSync.shared
 
     var body: some Scene {
         WindowGroup("市井") {
@@ -50,6 +51,13 @@ struct DailyNewsApp: App {
                 .keyboardShortcut("f", modifiers: .command)
             }
             CommandGroup(after: .toolbar) {
+                Button("立即同步 iCloud") { CloudSync.shared.syncNow() }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                Toggle("iCloud 同步", isOn: Binding(
+                    get: { cloud.enabled },
+                    set: { cloud.setEnabled($0) }
+                ))
+                Divider()
                 Button("同步数据") { store.syncFromURL() }
                     .keyboardShortcut("r", modifiers: .command)
                 Button("打开网页版") { NSWorkspace.shared.open(Theme.siteURL) }
