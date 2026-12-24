@@ -141,3 +141,134 @@ extension NSStackView {
         view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
     }
 }
+
+// MARK: - 液态玻璃分组条
+
+/// 胶囊分组条：外层是系统原生液态玻璃（NSGlassEffectView），选中项是一枚浅色胶囊 + 强调色文字，
+/// 对齐系统「音乐」「App Store」顶部那排分段的样子，替代 NSSegmentedControl 的默认灰底。
+final class GlassChipsBar: NSView {
+    private let titles: [String]
+    private(set) var selected: Int = 0
+    var onSelect: ((Int) -> Void)?
+
+    private let row = NSStackView()
+    private var chips: [NSButton] = []
+    private let chipHeight: CGFloat = 26
+    private let inset: CGFloat = 3
+
+    init(titles: [String], selected: Int = 0) {
+        self.titles = titles
+        self.selected = titles.isEmpty ? 0 : min(max(0, selected), titles.count - 1)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        build()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize {
+        let s = row.fittingSize
+        return NSSize(width: max(1, s.width + inset * 2), height: max(chipHeight + inset * 2, s.height))
+    }
+
+    private func build() {
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 2
+        row.translatesAutoresizingMaskIntoConstraints = false
+
+        for (i, title) in titles.enumerated() {
+            let b = NSButton(title: title, target: self, action: #selector(tap(_:)))
+            b.tag = i
+            b.isBordered = false
+            b.bezelStyle = .regularSquare
+            b.focusRingType = .none
+            b.wantsLayer = true
+            b.layer?.cornerRadius = 11
+            b.layer?.masksToBounds = true
+            b.translatesAutoresizingMaskIntoConstraints = false
+            b.heightAnchor.constraint(equalToConstant: chipHeight).isActive = true
+            b.widthAnchor.constraint(greaterThanOrEqualToConstant: 56).isActive = true
+            chips.append(b)
+            row.addArrangedSubview(b)
+        }
+
+        // 玻璃胶囊里再留一圈内边距，点按区域不贴边
+        let pad = NSView()
+        pad.translatesAutoresizingMaskIntoConstraints = false
+        pad.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: pad.leadingAnchor, constant: inset),
+            row.trailingAnchor.constraint(equalTo: pad.trailingAnchor, constant: -inset),
+            row.topAnchor.constraint(equalTo: pad.topAnchor, constant: inset),
+            row.bottomAnchor.constraint(equalTo: pad.bottomAnchor, constant: -inset),
+        ])
+
+        let host: NSView
+        if #available(macOS 26.0, *) {
+            let g = NSGlassEffectView()
+            g.cornerRadius = (chipHeight + inset * 2) / 2
+            g.contentView = pad
+            host = g
+        } else {
+            let v = NSVisualEffectView()
+            v.material = .menu
+            v.blendingMode = .withinWindow
+            v.state = .active
+            v.wantsLayer = true
+            v.layer?.cornerRadius = (chipHeight + inset * 2) / 2
+            v.layer?.masksToBounds = true
+            v.addSubview(pad)
+            NSLayoutConstraint.activate([
+                pad.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+                pad.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+                pad.topAnchor.constraint(equalTo: v.topAnchor),
+                pad.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            ])
+            host = v
+        }
+        host.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(host)
+        NSLayoutConstraint.activate([
+            host.leadingAnchor.constraint(equalTo: leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: trailingAnchor),
+            host.topAnchor.constraint(equalTo: topAnchor),
+            host.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        applySelection()
+    }
+
+    @objc private func tap(_ sender: NSButton) {
+        guard sender.tag != selected else { return }
+        selected = sender.tag
+        applySelection()
+        onSelect?(selected)
+    }
+
+    func select(_ index: Int) {
+        guard index >= 0, index < titles.count else { return }
+        selected = index
+        applySelection()
+    }
+
+    private func applySelection() {
+        for (i, b) in chips.enumerated() {
+            let on = i == selected
+            b.layer?.backgroundColor = on
+                ? NSColor.labelColor.withAlphaComponent(0.12).cgColor
+                : NSColor.clear.cgColor
+            b.attributedTitle = NSAttributedString(
+                string: titles[i],
+                attributes: [
+                    .foregroundColor: on ? NSColor.controlAccentColor : NSColor.labelColor,
+                    .font: NSFont.systemFont(ofSize: 12.5, weight: on ? .semibold : .medium),
+                ]
+            )
+        }
+        invalidateIntrinsicContentSize()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applySelection()
+    }
+}

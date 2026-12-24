@@ -31,9 +31,8 @@ final class NewsPanel: NSView, GrowableSportPanel {
             root.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
 
-        let seg = NSSegmentedControl(labels: cats, trackingMode: .selectOne, target: self, action: #selector(chipChanged(_:)))
-        seg.selectedSegment = 0
-        seg.segmentDistribution = .fillEqually
+        let seg = GlassChipsBar(titles: cats, selected: 0)
+        seg.onSelect = { [weak self] i in self?.chipChanged(i) }
         root.addArrangedSubview(seg)
 
         list.orientation = .vertical
@@ -45,8 +44,9 @@ final class NewsPanel: NSView, GrowableSportPanel {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func chipChanged(_ seg: NSSegmentedControl) {
-        filter = cats[seg.selectedSegment]
+    private func chipChanged(_ index: Int) {
+        guard index >= 0, index < cats.count else { return }
+        filter = cats[index]
         render()
         notifyHost()
     }
@@ -150,9 +150,9 @@ final class SchedulePanel: NSView {
         let sqBox = NSStackView(); sqBox.orientation = .vertical; sqBox.spacing = 10
         sqBox.addArrangedSubview(UI.label(text: "最新名单（\(squads.count) 队）", font: .systemFont(ofSize: 14, weight: .semibold)))
         if squads.count > 1 {
-            let seg = NSSegmentedControl(labels: keys.compactMap { DataStore.shared.squads[$0]?.name.map { $0 + "名单" } }, trackingMode: .selectOne, target: self, action: #selector(squadChanged(_:)))
-            seg.selectedSegment = keys.firstIndex(of: squadKey ?? "") ?? 0
-            seg.segmentDistribution = .fillEqually
+            let seg = GlassChipsBar(titles: keys.compactMap { DataStore.shared.squads[$0]?.name.map { $0 + "名单" } },
+                                    selected: keys.firstIndex(of: squadKey ?? "") ?? 0)
+            seg.onSelect = { [weak self] i in self?.squadChanged(i) }
             sqBox.addArrangedSubview(seg)
         }
         if let key = squadKey, let sq = DataStore.shared.squads[key] {
@@ -162,9 +162,10 @@ final class SchedulePanel: NSView {
         sqBox.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
     }
 
-    @objc private func squadChanged(_ seg: NSSegmentedControl) {
+    private func squadChanged(_ index: Int) {
         let keys = DataStore.shared.squadKeys(for: nav)
-        squadKey = keys[seg.selectedSegment]
+        guard index >= 0, index < keys.count else { return }
+        squadKey = keys[index]
         root.removeAllArrangedSubviews()
         root.addArrangedSubview(list)
         list.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
@@ -193,9 +194,8 @@ final class PpPanel: NSView {
             root.topAnchor.constraint(equalTo: topAnchor),
             root.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
-        let seg = NSSegmentedControl(labels: groups.map { $0.name }, trackingMode: .selectOne, target: self, action: #selector(groupChanged(_:)))
-        seg.selectedSegment = 0
-        seg.segmentDistribution = .fillEqually
+        let seg = GlassChipsBar(titles: groups.map { $0.name }, selected: 0)
+        seg.onSelect = { [weak self] i in self?.groupChanged(i) }
         root.addArrangedSubview(seg)
         list.orientation = .vertical; list.alignment = .leading; list.spacing = 12
         root.addArrangedSubview(list)
@@ -204,8 +204,9 @@ final class PpPanel: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func groupChanged(_ seg: NSSegmentedControl) {
-        group = groups[seg.selectedSegment].key
+    private func groupChanged(_ index: Int) {
+        guard index >= 0, index < groups.count else { return }
+        group = groups[index].key
         render()
     }
 
@@ -262,9 +263,8 @@ final class RankPanel: NSView {
         let head = UI.label(text: "中国乒乓球队 · ITTF 排名", font: .systemFont(ofSize: 16, weight: .semibold))
         let hint = UI.label(text: DataStore.shared.ppRankAsof, font: .systemFont(ofSize: 11), color: .secondaryLabelColor)
         ppBox.addArrangedSubview(head); ppBox.addArrangedSubview(hint)
-        let seg = NSSegmentedControl(labels: pp.map { $0.name ?? "" }, trackingMode: .selectOne, target: self, action: #selector(ppChanged(_:)))
-        seg.selectedSegment = 0
-        seg.segmentDistribution = .fillEqually
+        let seg = GlassChipsBar(titles: pp.map { $0.name ?? "" }, selected: 0)
+        seg.onSelect = { [weak self] i in self?.ppChanged(i) }
         ppBox.addArrangedSubview(seg)
         let panel = NSStackView(); panel.orientation = .vertical; panel.alignment = .leading; panel.spacing = 8
         ppBox.addArrangedSubview(panel)
@@ -275,8 +275,9 @@ final class RankPanel: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func ppChanged(_ seg: NSSegmentedControl) {
-        ppKey = DataStore.shared.ppRankEvents[seg.selectedSegment].key ?? "ms"
+    private func ppChanged(_ index: Int) {
+        guard index >= 0, index < DataStore.shared.ppRankEvents.count else { return }
+        ppKey = DataStore.shared.ppRankEvents[index].key ?? "ms"
         if let panel = arrangedSubviews(of: NSStackView.self).first(where: { $0.arrangedSubviews.count >= 2 }) {
             panel.removeAllArrangedSubviews()
             renderPp(panel)
