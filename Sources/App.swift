@@ -9,12 +9,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.global(qos: .userInitiated).async {
             _ = DataStore.shared.news.count
         }
-        // 各栏目已不再在左上角显示栏目名与条数，标题栏只保留红绿灯，不显示窗口标题
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            for window in NSApp.windows where window.canBecomeMain {
-                window.titleVisibility = .hidden
-                window.titlebarAppearsTransparent = true
-            }
+        // 主面板左上角不再出现「市井」：窗口标题清空，只保留红绿灯
+        Self.clearWindowTitles()
+        for delay in [0.2, 0.6, 1.2] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.clearWindowTitles() }
+        }
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification,
+                                               object: nil, queue: .main) { _ in
+            Self.clearWindowTitles()
         }
         // 首次启动给一个合适大小并居中，之后尊重用户自己的窗口尺寸
         if !UserDefaults.standard.bool(forKey: "didSetInitialFrame") {
@@ -33,6 +35,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// 窗口标题置空并隐藏，避免 macOS 26 把「市井」画在主面板/侧栏左上角
+    static func clearWindowTitles() {
+        for window in NSApp.windows where window.canBecomeMain {
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            if !window.title.isEmpty { window.title = "" }
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
@@ -45,7 +56,7 @@ struct DailyNewsApp: App {
     @StateObject private var cloud = CloudSync.shared
 
     var body: some Scene {
-        WindowGroup("市井") {
+        WindowGroup("") {
             RootView()
                 .environmentObject(store)
                 .frame(minWidth: 860, minHeight: 560)
