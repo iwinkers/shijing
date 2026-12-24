@@ -16,7 +16,7 @@ final class CalendarPanel: NSView {
         super.init(frame: .zero)
         jumpToNearest()
         let root = NSStackView()
-        root.orientation = .vertical; root.spacing = 18
+        root.orientation = .vertical; root.spacing = 14; root.alignment = .leading
         root.translatesAutoresizingMaskIntoConstraints = false
         addSubview(root)
         NSLayoutConstraint.activate([
@@ -49,9 +49,10 @@ final class CalendarPanel: NSView {
         grid.spacing = 6
         root.addArrangedSubview(grid)
 
-        list.orientation = .vertical; list.spacing = 12
-        root.addArrangedSubview(UI.label(text: "当日赛事", font: .systemFont(ofSize: 14, weight: .semibold)))
+        list.orientation = .vertical; list.spacing = 0; list.alignment = .leading
+        root.addArrangedSubview(SportList.sectionHeader("当日赛事"))
         root.addArrangedSubview(list)
+        list.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
         NSLayoutConstraint.activate([
             head.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -171,7 +172,16 @@ final class CalendarPanel: NSView {
             list.addArrangedSubview(UI.label(text: "当日暂无赛事", color: .secondaryLabelColor))
             return
         }
-        ms.forEach { m in list.addArrangedSubview(ScheduleCardView(match: m) { self.onOpenMatch(m) }) }
-        pps.forEach { e in list.addArrangedSubview(PpCardView(pp: e) { self.onOpenPp(e) }) }
+        var rows: [NSView] = []
+        ms.forEach { m in rows.append(ScheduleCardView(match: m) { self.onOpenMatch(m) }) }
+        pps.forEach { e in rows.append(PpCardView(pp: e) { self.onOpenPp(e) }) }
+        for (i, r) in rows.enumerated() {
+            list.addFullWidth(r)
+            if i < rows.count - 1 {
+                let line = SportList.separator()
+                list.addArrangedSubview(line)
+                line.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
+            }
+        }
     }
 }

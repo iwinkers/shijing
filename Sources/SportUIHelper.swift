@@ -25,7 +25,10 @@ enum UI {
         t.drawsBackground = false
         t.isEditable = false
         t.lineBreakMode = .byWordWrapping
-        if lines > 0 { t.maximumNumberOfLines = lines }
+        if lines > 0 {
+            t.maximumNumberOfLines = lines
+            t.cell?.truncatesLastVisibleLine = lines > 1
+        }
         t.preferredMaxLayoutWidth = 600
         return t
     }

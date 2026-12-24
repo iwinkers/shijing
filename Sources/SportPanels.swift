@@ -1,16 +1,47 @@
 import AppKit
 
+// 体育各面板统一排版：按日期分组的纯文本行（与新闻栏目一致），行间细分隔线。
+// 最新消息有 160+ 条，一次性全建会让切换栏目/滚动很卡：
+// 先铺一屏左右（batch 行），滚动到接近底部再补下一批。
+
+enum SportNode {
+    case day(String)      // 原始日期串（yyyy-MM-dd）
+    case news(News)
+    case match(Match)
+    case pp(PpEvent)
+}
+
+private func groupedByDay<T>(_ items: [T], date: (T) -> String?) -> [(key: String, items: [T])] {
+    var out: [(key: String, items: [T])] = []
+    for it in items {
+        let key = date(it) ?? ""
+        if let last = out.last, last.key == key {
+            out[out.count - 1].items.append(it)
+        } else {
+            out.append((key, [it]))
+        }
+    }
+    return out
+}
+
+/// 一行 + 一条分隔线（最后一行由调用方决定是否补线）
+private func addRow(_ list: NSStackView, _ view: NSView, last: Bool) {
+    list.addFullWidth(view)
+    if !last {
+        let line = SportList.separator()
+        list.addArrangedSubview(line)
+        line.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
+    }
+}
+
 // MARK: - 新闻面板
-//
-// 最新消息有 160+ 条，一次性把卡片全建出来会让切换栏目/滚动都很卡：
-// 先铺一屏左右（batch 条），滚动到接近底部再补下一批。
 
 final class NewsPanel: NSView, GrowableSportPanel {
     private let onOpen: (News) -> Void
     private var filter = "全部"
     private let list = NSStackView()
     private let cats = ["全部", "男足", "男篮", "女足", "女篮", "U系列", "乒乓球", "海外球员"]
-    private var allItems: [News] = []
+    private var nodes: [SportNode] = []
     private var rendered = 0
     /// 每批条数逐步放大：开头小批量保证切换秒开，越往下布局代价越高、越不该频繁补
     private var batch = 18
@@ -21,7 +52,7 @@ final class NewsPanel: NSView, GrowableSportPanel {
         let root = NSStackView()
         root.orientation = .vertical
         root.alignment = .leading
-        root.spacing = 16
+        root.spacing = 12
         root.translatesAutoresizingMaskIntoConstraints = false
         addSubview(root)
         NSLayoutConstraint.activate([
@@ -37,7 +68,7 @@ final class NewsPanel: NSView, GrowableSportPanel {
 
         list.orientation = .vertical
         list.alignment = .leading
-        list.spacing = 12
+        list.spacing = 0
         root.addArrangedSubview(list)
         list.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         render()
@@ -61,28 +92,49 @@ final class NewsPanel: NSView, GrowableSportPanel {
 
     private func render() {
         list.removeAllArrangedSubviews()
-        allItems = filtered()
+        let items = filtered()
         rendered = 0
-        guard !allItems.isEmpty else {
+        nodes = []
+        guard !items.isEmpty else {
             list.addArrangedSubview(UI.label(text: "该分类暂无最新消息", color: .secondaryLabelColor))
             return
+        }
+        for g in groupedByDay(items, date: { $0.date }) {
+            nodes.append(.day(g.key))
+            g.items.forEach { nodes.append(.news($0)) }
         }
         appendBatch()
     }
 
     private func appendBatch() {
-        let end = min(rendered + batch, allItems.count)
+        let start = rendered
+        let end = min(rendered + batch, nodes.count)
         batch = min(batch + 10, 48)
-        while rendered < end {
-            let n = allItems[rendered]
-            list.addFullWidth(NewsCardView(news: n, hero: rendered == 0) { self.onOpen(n) })
-            rendered += 1
+        guard start < end else { return }
+        for i in start..<end {
+            switch nodes[i] {
+            case .day(let key):
+                if i > start {
+                    let gap = NSView()
+                    gap.translatesAutoresizingMaskIntoConstraints = false
+                    gap.heightAnchor.constraint(equalToConstant: 1).isActive = true
+                    list.addArrangedSubview(gap)
+                }
+                list.addFullWidth(SportList.sectionHeader(SportList.dayTitle(key.isEmpty ? nil : key)))
+            case .news(let n):
+                var isLastOfDay = true
+                if i + 1 < nodes.count, case .day = nodes[i + 1] { isLastOfDay = true } else if i + 1 < nodes.count { isLastOfDay = false }
+                addRow(list, NewsCardView(news: n, hero: i == start && rendered == 0) { self.onOpen(n) }, last: isLastOfDay)
+            default:
+                break
+            }
         }
+        rendered = end
     }
 
     /// 滚动到接近底部时补一批
     func growIfNeeded() -> Bool {
-        guard rendered < allItems.count else { return false }
+        guard rendered < nodes.count else { return false }
         appendBatch()
         return true
     }
@@ -118,7 +170,7 @@ final class SchedulePanel: NSView {
         ])
         list.orientation = .vertical
         list.alignment = .leading
-        list.spacing = 12
+        list.spacing = 0
         root.addArrangedSubview(list)
         list.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         render()
@@ -128,27 +180,44 @@ final class SchedulePanel: NSView {
     private func render() {
         list.removeAllArrangedSubviews()
         let data = DataStore.shared.matches(for: nav)
-        let (live, todo, done) = DataStore.shared.grouped(data)
-        func addSection(_ title: String, _ items: [Match]) {
-            guard !items.isEmpty else { return }
-            let h = UI.label(text: "\(title)（\(items.count)）", font: .systemFont(ofSize: 14, weight: .semibold))
-            list.addArrangedSubview(h)
-            items.forEach { m in list.addFullWidth(ScheduleCardView(match: m) { self.onOpen(m) }) }
-        }
-        addSection("进行中", live)
-        addSection("即将开始", todo)
-        addSection("已完成", done)
-        if live.isEmpty && todo.isEmpty && done.isEmpty {
+        guard !data.isEmpty else {
             list.addArrangedSubview(UI.label(text: "暂无赛程数据", color: .secondaryLabelColor))
+            renderSquad()
+            return
         }
+        // 日期倒序；同一天里进行中的排最前，其余按时间顺序
+        let sorted = data.sorted { a, b in
+            let da = a.date ?? "", db = b.date ?? ""
+            if da != db { return da > db }
+            let la = DataStore.isLive(a), lb = DataStore.isLive(b)
+            if la != lb { return la }
+            return (a.time ?? "") < (b.time ?? "")
+        }
+        let groups = groupedByDay(sorted, date: { $0.date })
+        for (gi, g) in groups.enumerated() {
+            if gi > 0 {
+                let gap = NSView()
+                gap.translatesAutoresizingMaskIntoConstraints = false
+                gap.heightAnchor.constraint(equalToConstant: 1).isActive = true
+                list.addArrangedSubview(gap)
+            }
+            list.addFullWidth(SportList.sectionHeader(SportList.dayTitle(g.key.isEmpty ? nil : g.key)))
+            for (i, m) in g.items.enumerated() {
+                addRow(list, ScheduleCardView(match: m) { self.onOpen(m) }, last: i == g.items.count - 1)
+            }
+        }
+        renderSquad()
+    }
 
+    private func renderSquad() {
         // 名单
         let keys = DataStore.shared.squadKeys(for: nav)
         let squads = keys.compactMap { DataStore.shared.squads[$0] }
         guard !squads.isEmpty else { return }
         squadKey = squadKey ?? keys.first { DataStore.shared.squads[$0] != nil }
         let sqBox = NSStackView(); sqBox.orientation = .vertical; sqBox.spacing = 10
-        sqBox.addArrangedSubview(UI.label(text: "最新名单（\(squads.count) 队）", font: .systemFont(ofSize: 14, weight: .semibold)))
+        sqBox.alignment = .leading
+        sqBox.addArrangedSubview(SportList.sectionHeader("最新名单（\(squads.count) 队）"))
         if squads.count > 1 {
             let seg = GlassChipsBar(titles: keys.compactMap { DataStore.shared.squads[$0]?.name.map { $0 + "名单" } },
                                     selected: keys.firstIndex(of: squadKey ?? "") ?? 0)
@@ -185,7 +254,7 @@ final class PpPanel: NSView {
         self.onOpen = onOpen
         super.init(frame: .zero)
         let root = NSStackView()
-        root.orientation = .vertical; root.alignment = .leading; root.spacing = 16
+        root.orientation = .vertical; root.alignment = .leading; root.spacing = 12
         root.translatesAutoresizingMaskIntoConstraints = false
         addSubview(root)
         NSLayoutConstraint.activate([
@@ -197,7 +266,7 @@ final class PpPanel: NSView {
         let seg = GlassChipsBar(titles: groups.map { $0.name }, selected: 0)
         seg.onSelect = { [weak self] i in self?.groupChanged(i) }
         root.addArrangedSubview(seg)
-        list.orientation = .vertical; list.alignment = .leading; list.spacing = 12
+        list.orientation = .vertical; list.alignment = .leading; list.spacing = 0
         root.addArrangedSubview(list)
         list.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         render()
@@ -213,17 +282,23 @@ final class PpPanel: NSView {
     private func render() {
         list.removeAllArrangedSubviews()
         let items = DataStore.shared.ppEvents(group: group)
-        let live = items.filter { $0.status == "live" || $0.status == "ongoing" }.sorted { ($0.start ?? "") < ($1.start ?? "") }
-        let up = items.filter { $0.status != "done" && $0.status != "live" && $0.status != "ongoing" }.sorted { ($0.start ?? "") < ($1.start ?? "") }
-        let done = items.filter { $0.status == "done" }.sorted { ($0.start ?? "") > ($1.start ?? "") }
-        func add(_ title: String, _ arr: [PpEvent]) {
-            guard !arr.isEmpty else { return }
-            list.addArrangedSubview(UI.label(text: "\(title)（\(arr.count) 项）", font: .systemFont(ofSize: 14, weight: .semibold)))
-            arr.forEach { e in list.addFullWidth(PpCardView(pp: e) { self.onOpen(e) }) }
-        }
-        add("进行中", live); add("即将开始", up); add("已完成", done)
-        if live.isEmpty && up.isEmpty && done.isEmpty {
+            .sorted { ($0.start ?? "") > ($1.start ?? "") }
+        guard !items.isEmpty else {
             list.addArrangedSubview(UI.label(text: "该分组暂无赛事", color: .secondaryLabelColor))
+            return
+        }
+        let groups2 = groupedByDay(items, date: { $0.start })
+        for (gi, g) in groups2.enumerated() {
+            if gi > 0 {
+                let gap = NSView()
+                gap.translatesAutoresizingMaskIntoConstraints = false
+                gap.heightAnchor.constraint(equalToConstant: 1).isActive = true
+                list.addArrangedSubview(gap)
+            }
+            list.addFullWidth(SportList.sectionHeader(SportList.dayTitle(g.key.isEmpty ? nil : g.key)))
+            for (i, e) in g.items.enumerated() {
+                addRow(list, PpCardView(pp: e) { self.onOpen(e) }, last: i == g.items.count - 1)
+            }
         }
     }
 }
@@ -233,12 +308,13 @@ final class PpPanel: NSView {
 final class RankPanel: NSView {
     private let onOpen: (PpEvent) -> Void
     private var ppKey: String = "ms"
+    private var ppPanel: NSStackView?
 
     init(onOpen: @escaping (PpEvent) -> Void) {
         self.onOpen = onOpen
         super.init(frame: .zero)
         let root = NSStackView()
-        root.orientation = .vertical; root.alignment = .leading; root.spacing = 18
+        root.orientation = .vertical; root.alignment = .leading; root.spacing = 6
         root.translatesAutoresizingMaskIntoConstraints = false
         addSubview(root)
         NSLayoutConstraint.activate([
@@ -248,29 +324,31 @@ final class RankPanel: NSView {
             root.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
 
-        root.addArrangedSubview(UI.label(text: "世界排名", font: .systemFont(ofSize: 16, weight: .semibold)))
-        let grid = NSStackView()
-        grid.distribution = .fillEqually
-        DataStore.shared.ranks.forEach { grid.addArrangedSubview(RankCardView(rank: $0)) }
-        root.addArrangedSubview(grid)
-        grid.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        root.addArrangedSubview(SportList.sectionHeader("世界排名"))
+        let rows = DataStore.shared.ranks
+        for (i, r) in rows.enumerated() {
+            addRow(root, RankCardView(rank: r), last: i == rows.count - 1)
+        }
 
         // ITTF 排名
         let pp = DataStore.shared.ppRankEvents
         guard !pp.isEmpty else { return }
-        let ppBox = NSStackView(); ppBox.orientation = .vertical; ppBox.spacing = 12
+        let ppBox = NSStackView(); ppBox.orientation = .vertical; ppBox.spacing = 8
         ppBox.alignment = .leading
-        let head = UI.label(text: "中国乒乓球队 · ITTF 排名", font: .systemFont(ofSize: 16, weight: .semibold))
-        let hint = UI.label(text: DataStore.shared.ppRankAsof, font: .systemFont(ofSize: 11), color: .secondaryLabelColor)
-        ppBox.addArrangedSubview(head); ppBox.addArrangedSubview(hint)
+        ppBox.addArrangedSubview(SportList.sectionHeader("中国乒乓球队 · ITTF 排名"))
+        if !DataStore.shared.ppRankAsof.isEmpty {
+            let hint = UI.label(text: DataStore.shared.ppRankAsof, font: SportStyle.meta, color: .tertiaryLabelColor)
+            ppBox.addArrangedSubview(hint)
+        }
         let seg = GlassChipsBar(titles: pp.map { $0.name ?? "" }, selected: 0)
         seg.onSelect = { [weak self] i in self?.ppChanged(i) }
         ppBox.addArrangedSubview(seg)
-        let panel = NSStackView(); panel.orientation = .vertical; panel.alignment = .leading; panel.spacing = 8
+        let panel = NSStackView(); panel.orientation = .vertical; panel.alignment = .leading; panel.spacing = 0
         ppBox.addArrangedSubview(panel)
         panel.widthAnchor.constraint(equalTo: ppBox.widthAnchor).isActive = true
         root.addArrangedSubview(ppBox)
         ppBox.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        ppPanel = panel
         renderPp(panel)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -278,38 +356,23 @@ final class RankPanel: NSView {
     private func ppChanged(_ index: Int) {
         guard index >= 0, index < DataStore.shared.ppRankEvents.count else { return }
         ppKey = DataStore.shared.ppRankEvents[index].key ?? "ms"
-        if let panel = arrangedSubviews(of: NSStackView.self).first(where: { $0.arrangedSubviews.count >= 2 }) {
-            panel.removeAllArrangedSubviews()
-            renderPp(panel)
-        }
+        guard let panel = ppPanel else { return }
+        panel.removeAllArrangedSubviews()
+        renderPp(panel)
     }
 
     private func renderPp(_ panel: NSStackView) {
         panel.removeAllArrangedSubviews()
         guard let ev = DataStore.shared.ppRankEvents.first(where: { $0.key == ppKey }) else { return }
-        if let note = ev.note { panel.addArrangedSubview(UI.label(text: note, font: .systemFont(ofSize: 11), color: .secondaryLabelColor, lines: 2)) }
-        ev.list?.forEach { e in
-            let row = NSStackView(); row.spacing = 12
-            let num = UI.label(text: "\(e.r ?? 0)", font: .systemFont(ofSize: 12, weight: .semibold), alignment: .center)
-            num.widthAnchor.constraint(equalToConstant: 28).isActive = true
-            let nameCol = NSStackView(); nameCol.orientation = .vertical
-            nameCol.addArrangedSubview(UI.label(text: (e.cn ?? "") + (e.f == "cn" ? " ★" : ""), font: .systemFont(ofSize: 12.5, weight: .semibold)))
-            nameCol.addArrangedSubview(UI.label(text: (e.en ?? "") + " · " + (e.asName ?? ""), font: .systemFont(ofSize: 11), color: .secondaryLabelColor))
-            let pts = UI.label(text: e.pts.map { "\($0)" } ?? "待核实", font: .systemFont(ofSize: 12, weight: .semibold), alignment: .right)
-            pts.widthAnchor.constraint(equalToConstant: 60).isActive = true
-            nameCol.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
-            row.addArrangedSubview(num); row.addArrangedSubview(nameCol); row.addArrangedSubview(pts)
-            panel.addFullWidth(row)
+        if let note = ev.note, !note.isEmpty {
+            let n = UI.label(text: note, font: SportStyle.meta, color: .secondaryLabelColor, lines: 2)
+            panel.addFullWidth(n)
         }
-    }
-
-    private func arrangedSubviews<T: NSView>(of type: T.Type) -> [T] {
-        func walk(_ v: NSView) -> [T] {
-            var out: [T] = []
-            if let t = v as? T { out.append(t) }
-            v.subviews.forEach { out.append(contentsOf: walk($0)) }
-            return out
+        let list = ev.list ?? []
+        for (i, e) in list.enumerated() {
+            let title = "\(e.r ?? 0)  \(e.cn ?? "")\(e.f == "cn" ? " ★" : "")"
+            let sub = SportText.join(e.en, e.asName, e.pts.map { "\($0) 分" } ?? "积分待核实")
+            addRow(panel, SportRowView(title: title, summary: sub, meta: nil), last: i == list.count - 1)
         }
-        return walk(self)
     }
 }
