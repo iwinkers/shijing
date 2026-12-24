@@ -72,6 +72,7 @@ final class CloudSync: ObservableObject {
 
     var newsURL: URL? { folderURL?.appendingPathComponent("news.json") }
     var readURL: URL? { folderURL?.appendingPathComponent("read.json") }
+    var feedsURL: URL? { folderURL?.appendingPathComponent("feeds.json") }
 
     /// 侧边栏一行状态：文字 + 是否正常
     var statusLine: String {
@@ -162,6 +163,7 @@ final class CloudSync: ObservableObject {
         let store = NewsStore.shared
         let newsFile = directory.appendingPathComponent("news.json")
         let readFile = directory.appendingPathComponent("read.json")
+        let feedsFile = directory.appendingPathComponent("feeds.json")
 
         var added = 0
         if let data = try? Data(contentsOf: newsFile),
@@ -172,6 +174,14 @@ final class CloudSync: ObservableObject {
            let payload = CloudReadPayload.decode(data) {
             store.absorbCloudRead(read: payload.read, unread: payload.unread)
         }
+
+        // RSS 订阅源：按 url 双向合并，删除也传播
+        let rss = RSSStore.shared
+        var feedChanges = 0
+        if let data = try? Data(contentsOf: feedsFile),
+           let payload = try? JSONDecoder().decode(RSSSyncPayload.self, from: data) {
+            feedChanges = rss.absorbCloud(payload)
+        }
         receivedCount += added
 
         // 写回：内容一致就不落盘
@@ -181,11 +191,21 @@ final class CloudSync: ObservableObject {
            let data = try? JSONEncoder().encode(payload) {
             writeIfChanged(data, to: readFile)
         }
+        if let data = try? JSONEncoder().encode(rss.cloudSnapshot()) {
+            writeIfChanged(data, to: feedsFile)
+        }
         applyingRemote = false
 
         lastSync = Date()
         healthy = true
-        state = added > 0 ? "已同步 · 从其它设备合并 \(added) 条" : "已同步"
+        if added > 0 || feedChanges > 0 {
+            var parts: [String] = []
+            if added > 0 { parts.append("\(added) 条新闻") }
+            if feedChanges > 0 { parts.append("\(feedChanges) 个订阅源") }
+            state = "已同步 · 从其它设备合并 " + parts.joined(separator: "、")
+        } else {
+            state = "已同步"
+        }
     }
 
     private func writeIfChanged(_ data: Data, to url: URL) {

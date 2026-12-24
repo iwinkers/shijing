@@ -13,6 +13,13 @@ struct RSSFeed: Codable, Identifiable, Hashable {
     var lastError: String = ""
 }
 
+/// 订阅源在 iCloud 上的载荷：源列表 + 每个源的更新时间 + 删除墓碑（url → 删除时间）
+struct RSSSyncPayload: Codable {
+    var feeds: [RSSFeed] = []
+    var updated: [String: Double] = [:]
+    var removed: [String: Double] = [:]
+}
+
 @MainActor
 final class RSSStore: ObservableObject {
     static let shared = RSSStore()
@@ -21,6 +28,15 @@ final class RSSStore: ObservableObject {
     @Published private(set) var isRefreshing = false
 
     private let key = "rssFeeds"
+    private let updatedKey = "rssFeedUpdated"
+    private let removedKey = "rssFeedRemoved"
+
+    /// 每个源最后一次改动（新增/启停/改名）的时间，用于双向合并时判断谁新
+    private var updated: [String: Double] = [:]
+    /// 删除墓碑：url → 删除时间，保证在一台机器上删掉的源不会被另一台又同步回来
+    private var removed: [String: Double] = [:]
+    /// 正在套用云端结果时不再回推，避免自激
+    private var applyingCloud = false
 
     /// 订阅源内容统一归到这个分组（不进新闻栏目）
     static let groupKey = "rss"
@@ -29,6 +45,14 @@ final class RSSStore: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: key),
            let list = try? JSONDecoder().decode([RSSFeed].self, from: data) {
             feeds = list
+        }
+        if let data = UserDefaults.standard.data(forKey: updatedKey),
+           let dict = try? JSONDecoder().decode([String: Double].self, from: data) {
+            updated = dict
+        }
+        if let data = UserDefaults.standard.data(forKey: removedKey),
+           let dict = try? JSONDecoder().decode([String: Double].self, from: data) {
+            removed = dict
         }
         // 旧版按新闻栏目归类，统一改挂到 RSS 分组，并迁移已入库条目
         var changed = false
@@ -49,6 +73,19 @@ final class RSSStore: ObservableObject {
         if let data = try? JSONEncoder().encode(feeds) {
             UserDefaults.standard.set(data, forKey: key)
         }
+        if let data = try? JSONEncoder().encode(updated) {
+            UserDefaults.standard.set(data, forKey: updatedKey)
+        }
+        if let data = try? JSONEncoder().encode(removed) {
+            UserDefaults.standard.set(data, forKey: removedKey)
+        }
+        if !applyingCloud { CloudSync.shared.localDidChange() }
+    }
+
+    /// 记一次本地改动时间（新增、启停、改名都算），并抵消曾经的删除墓碑
+    private func touch(_ url: String) {
+        updated[url] = Date().timeIntervalSince1970
+        removed[url] = nil
     }
 
     // MARK: 增删改
@@ -71,6 +108,7 @@ final class RSSStore: ObservableObject {
             feed.title = parsed.title.isEmpty ? (url.host ?? raw) : parsed.title
             feed.lastFetched = Date().timeIntervalSince1970
             feeds.append(feed)
+            touch(raw)
             persist()
             let added = NewsStore.shared.merge(parsed.items(category: RSSStore.groupKey, sourceName: feed.title))
             NewsStore.shared.status = "已添加「\(feed.title)」，导入 \(added) 条"
@@ -80,16 +118,90 @@ final class RSSStore: ObservableObject {
     }
 
     func remove(_ feed: RSSFeed) {
-        feeds.removeAll { $0.id == feed.id }
+        feeds.removeAll { $0.url == feed.url }
+        removed[feed.url] = Date().timeIntervalSince1970
+        updated[feed.url] = nil
         persist()
     }
 
     func setEnabled(_ feed: RSSFeed, _ value: Bool) {
         guard let i = feeds.firstIndex(where: { $0.id == feed.id }) else { return }
         feeds[i].enabled = value
+        touch(feeds[i].url)
         persist()
     }
 
+
+    // MARK: 云同步
+
+    /// 交给云端的快照
+    func cloudSnapshot() -> RSSSyncPayload {
+        RSSSyncPayload(feeds: feeds, updated: updated, removed: removed)
+    }
+
+    /// 套用云端快照，返回本地实际变化（新增/更新/删除）的源数量。
+    /// 规则：按 url 认同一个源；同源按最后改动时间取新；删掉的源以墓碑时间为准双向传播。
+    @discardableResult
+    func absorbCloud(_ remote: RSSSyncPayload) -> Int {
+        applyingCloud = true
+        defer { applyingCloud = false }
+
+        // 墓碑与时间戳先各取最大值，后面的判断都用合并后的值
+        for (url, t) in remote.removed { removed[url] = max(removed[url] ?? 0, t) }
+        for (url, t) in remote.updated { updated[url] = max(updated[url] ?? 0, t) }
+
+        var order: [String] = []
+        var byURL: [String: RSSFeed] = [:]
+        for f in feeds where byURL[f.url] == nil {
+            order.append(f.url)
+            byURL[f.url] = f
+        }
+        var remoteHas: Set<String> = []
+        var changed = 0
+
+        for rf in remote.feeds {
+            remoteHas.insert(rf.url)
+            let remoteTime = remote.updated[rf.url] ?? 0
+            if var local = byURL[rf.url] {
+                let localTime = updated[rf.url] ?? 0
+                if remoteTime > localTime {
+                    if !rf.title.isEmpty { local.title = rf.title }
+                    local.enabled = rf.enabled
+                    local.category = RSSStore.groupKey
+                    byURL[rf.url] = local
+                    changed += 1
+                }
+            } else {
+                // 本地没有：除非本地这边删得更晚，否则补进来
+                if (removed[rf.url] ?? 0) > remoteTime { continue }
+                var f = rf
+                f.category = RSSStore.groupKey
+                byURL[rf.url] = f
+                order.append(rf.url)
+                changed += 1
+            }
+        }
+
+        var result: [RSSFeed] = []
+        for url in order {
+            guard let f = byURL[url] else { continue }
+            // 云端侧更晚删掉了这个源，本地跟着删
+            if !remoteHas.contains(url), (removed[url] ?? 0) > (updated[url] ?? 0) {
+                changed += 1
+                continue
+            }
+            result.append(f)
+        }
+
+        if changed > 0 { feeds = result }
+
+        // 墓碑只留 60 天，避免无限增长
+        let cutoff = Date().timeIntervalSince1970 - 60 * 24 * 3600
+        removed = removed.filter { $0.value > cutoff }
+
+        if changed > 0 { persist() }
+        return changed
+    }
 
     // MARK: 刷新
 
@@ -103,7 +215,10 @@ final class RSSStore: ObservableObject {
             guard let url = URL(string: feeds[i].url) else { continue }
             do {
                 let parsed = try await RSSFetcher.fetch(url)
-                if feeds[i].title.isEmpty { feeds[i].title = parsed.title }
+                if feeds[i].title.isEmpty, !parsed.title.isEmpty {
+                    feeds[i].title = parsed.title
+                    touch(feeds[i].url)
+                }
                 let name = feeds[i].title.isEmpty ? (url.host ?? "RSS") : feeds[i].title
                 total += NewsStore.shared.merge(parsed.items(category: RSSStore.groupKey, sourceName: name))
                 feeds[i].lastError = ""
