@@ -399,7 +399,15 @@ final class NewsStore: ObservableObject {
     }
 
     func markAllRead(category: String) {
-        let ids = items.filter { $0.category == category }.map(\.id)
+        markAllRead(ids: items.filter { $0.category == category }.map(\.id))
+    }
+
+    /// 某个 RSS 订阅源下的全部条目
+    func markAllRead(source: String) {
+        markAllRead(ids: items.filter { $0.category == RSSStore.groupKey && $0.sourceName == source }.map(\.id))
+    }
+
+    private func markAllRead(ids: [String]) {
         guard !ids.isEmpty else { return }
         let now = Date().timeIntervalSince1970
         for id in ids { readStamps[id] = now }
@@ -409,6 +417,7 @@ final class NewsStore: ObservableObject {
         status = "已全部标为已读"
     }
 
+    /// 批量标未读只保留给调试场景，界面上不再暴露
     func markAllUnread(category: String) {
         let ids = items.filter { $0.category == category }.map(\.id)
         guard !ids.isEmpty else { return }

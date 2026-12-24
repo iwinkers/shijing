@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.39"
+    static let appVersion = "1.40"
 }
 
 // MARK: - 根视图
@@ -193,7 +193,6 @@ struct SidebarView: View {
                         .tag(c.key)
                         .contextMenu {
                             Button("全部标为已读") { store.markAllRead(category: c.key) }
-                            Button("全部标为未读") { store.markAllUnread(category: c.key) }
                         }
                 }
             } header: {
@@ -228,6 +227,8 @@ struct SidebarView: View {
                                    isWindowKey: controlActiveState == .key)
                             .tag("rss:\(feed.id)")
                             .contextMenu {
+                                Button("全部标为已读") { store.markAllRead(source: feed.title) }
+                                Divider()
                                 Button("在浏览器打开") {
                                     if let url = URL(string: feed.url) { NSWorkspace.shared.open(url) }
                                 }
@@ -418,6 +419,13 @@ struct NewsListView: View {
                     ForEach(group.1) { item in
                         NewsRow(item: item, showCategory: showCategory)
                             .tag(item.id)
+                            .contextMenu {
+                                if store.isRead(item.id) {
+                                    Button("标为未读") { store.markUnread(item.id) }
+                                } else {
+                                    Button("标为已读") { store.markRead(item.id) }
+                                }
+                            }
                     }
                 }
             }
