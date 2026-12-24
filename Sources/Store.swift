@@ -10,11 +10,24 @@ final class NewsStore: ObservableObject {
     @Published private(set) var items: [NewsItem] = [] {
         didSet { plainCache.removeAll(keepingCapacity: true) }
     }
-    @Published var syncURL: String = UserDefaults.standard.string(forKey: "syncURL") ?? NewsStore.defaultSyncURL
+    @Published var syncURL: String = {
+        let saved = UserDefaults.standard.string(forKey: "syncURL")
+        // 旧版默认地址（raw.githubusercontent）在国内不可达，自动迁到可用镜像
+        if let saved, !saved.isEmpty,
+           saved != "https://raw.githubusercontent.com/iwinkers/shijing/main/data/news.json" {
+            return saved
+        }
+        return NewsStore.defaultSyncURL
+    }()
     /// 启动时与每隔 3 小时自动从 syncURL 拉取并合并（云数据源）
     @Published var autoSyncEnabled: Bool = (UserDefaults.standard.object(forKey: "autoSyncEnabled") as? Bool) ?? true
-    /// 云数据源缺省地址：由每日新闻发布流程写入仓库的 JSON
-    static let defaultSyncURL = "https://raw.githubusercontent.com/iwinkers/shijing/main/data/news.json"
+    /// 云数据源缺省地址：由每日新闻发布流程写入仓库的 JSON。
+    /// GitHub raw 域名在国内不可达，默认走 jsDelivr CDN
+    static let defaultSyncURL = "https://cdn.jsdelivr.net/gh/iwinkers/shijing@main/data/news.json"
+    /// 备用镜像：前面失败时依次重试
+    static let syncMirrors = [
+        "https://ghproxy.net/https://raw.githubusercontent.com/iwinkers/shijing/main/data/news.json"
+    ]
     private var autoSyncTimer: Timer?
     @Published var status: String = ""
     @Published var isBusy: Bool = false
@@ -326,7 +339,7 @@ final class NewsStore: ObservableObject {
     /// silent = true 时是后台自动同步：失败只更新状态行，不弹任何提示
     func syncFromURL(silent: Bool = false) {
         let raw = syncURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: raw), !raw.isEmpty else {
+        guard !raw.isEmpty else {
             if !silent { status = "请先在「同步源」里填写数据地址" }
             return
         }
@@ -334,21 +347,45 @@ final class NewsStore: ObservableObject {
             isBusy = true
             status = "正在同步…"
         }
+        // 主地址失败时依次换备用镜像（国内直连 GitHub raw 常被拦）
+        var seen = Set<String>()
+        let candidates = ([raw] + NewsStore.syncMirrors).filter { !$0.isEmpty && seen.insert($0).inserted }
+        fetchFirst(candidates, index: 0, silent: silent, lastError: nil)
+    }
+
+    /// 给 URL 加时间戳，绕开 CDN 缓存，保证每次都拿到最新数据
+    private func bustedURL(_ urlString: String) -> URL? {
+        let sep = urlString.contains("?") ? "&" : "?"
+        return URL(string: urlString + sep + "t=\(Int(Date().timeIntervalSince1970))")
+    }
+
+    private func fetchFirst(_ candidates: [String], index: Int, silent: Bool, lastError: String?) {
+        guard index < candidates.count else {
+            isBusy = false
+            status = "云数据源同步失败：\(lastError ?? "地址不可用")"
+            return
+        }
+        guard let url = bustedURL(candidates[index]) else {
+            fetchFirst(candidates, index: index + 1, silent: silent, lastError: lastError)
+            return
+        }
         var request = URLRequest(url: url)
         request.timeoutInterval = 25
         request.cachePolicy = .reloadIgnoringLocalCacheData
         URLSession.shared.dataTask(with: request) { data, resp, err in
             Task { @MainActor in
-                defer { self.isBusy = false }
                 if let err {
-                    self.status = silent ? "云数据源同步失败：\(err.localizedDescription)" : "同步失败：\(err.localizedDescription)"
+                    self.fetchFirst(candidates, index: index + 1, silent: silent,
+                                    lastError: err.localizedDescription)
                     return
                 }
-                guard let data, let list = self.decodeItems(data) else {
-                    self.status = "同步失败：返回内容不是有效新闻数据"
+                guard let data, let list = self.decodeItems(data), !list.isEmpty else {
+                    self.fetchFirst(candidates, index: index + 1, silent: silent,
+                                    lastError: "返回内容不是有效新闻数据")
                     return
                 }
                 let added = self.merge(list)
+                self.isBusy = false
                 self.status = added > 0
                     ? "云数据源已更新：新增 \(added) 条，共 \(self.items.count) 条"
                     : "云数据源已检查：暂无新内容，共 \(self.items.count) 条"
