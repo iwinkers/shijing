@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.49"
+    static let appVersion = "1.50"
 }
 
 // MARK: - 根视图
@@ -143,8 +143,8 @@ struct RootView: View {
         .onChange(of: store.searchText) { _, _ in
             selectedItemID = visibleItems.first?.id
         }
-        .onChange(of: selectedItemID) { _, newValue in
-            if let newValue { store.markRead(newValue) }
+        .onChange(of: selectedItemID) { _, _ in
+            if let item = selectedItem { store.markRead(item.stableKey) }
         }
     }
 }
@@ -433,10 +433,10 @@ struct NewsListView: View {
                         NewsRow(item: item, showCategory: showCategory)
                             .tag(item.id)
                             .contextMenu {
-                                if store.isRead(item.id) {
-                                    Button("标为未读") { store.markUnread(item.id) }
+                                if store.isRead(item.stableKey) {
+                                    Button("标为未读") { store.markUnread(item.stableKey) }
                                 } else {
-                                    Button("标为已读") { store.markRead(item.id) }
+                                    Button("标为已读") { store.markRead(item.stableKey) }
                                 }
                             }
                     }

@@ -267,9 +267,7 @@ final class NewsStore: ObservableObject {
         return added
     }
 
-    private static func key(_ it: NewsItem) -> String {
-        "\(it.category)|\(it.title)|\(it.publishDate)"
-    }
+    private static func key(_ it: NewsItem) -> String { it.stableKey }
 
     // MARK: 云同步支撑（供 CloudSync 调用）
 
@@ -318,6 +316,18 @@ final class NewsStore: ObservableObject {
     /// 合并云端已读状态：同一条目取更晚的那次操作
     @discardableResult
     func absorbCloudRead(read: [String: Double], unread: [String: Double]) -> Bool {
+        // 别的机子可能还是旧版（按服务端 id 记录），先映射成稳定键
+        var idToKey: [String: String] = [:]
+        for it in items where !it.id.isEmpty { idToKey[it.id] = it.stableKey }
+        func mapped(_ src: [String: Double]) -> [String: Double] {
+            var out: [String: Double] = [:]
+            for (k, t) in src {
+                let nk = idToKey[k] ?? k
+                out[nk] = max(out[nk] ?? 0, t)
+            }
+            return out
+        }
+        let read = mapped(read), unread = mapped(unread)
         var changed = false
         for (id, t) in read where (readStamps[id] ?? -1) < t {
             readStamps[id] = t
@@ -429,11 +439,33 @@ final class NewsStore: ObservableObject {
             readStamps = payload.read
             unreadStamps = payload.unread
         }
+        // 旧记录是按服务端 id 存的，迁移到稳定键（升级后不会因 id 变化丢失已读）
+        migrateReadKeys()
         recomputeReadIDs()
         // 旧版是纯 id 数组，读进来后统一升成带时间戳的新格式
         if (try? JSONDecoder().decode(CloudReadPayload.self, from: data)) == nil {
             saveRead()
         }
+    }
+
+    /// 把按服务端 id 存的已读时间戳迁到稳定键上
+    private func migrateReadKeys() {
+        guard !items.isEmpty else { return }
+        var idToKey: [String: String] = [:]
+        for it in items where !it.id.isEmpty { idToKey[it.id] = it.stableKey }
+        func convert(_ src: [String: Double]) -> [String: Double] {
+            var out: [String: Double] = [:]
+            for (k, t) in src {
+                let nk = idToKey[k] ?? k
+                out[nk] = max(out[nk] ?? 0, t)
+            }
+            return out
+        }
+        let read = convert(readStamps), unread = convert(unreadStamps)
+        guard read != readStamps || unread != unreadStamps else { return }
+        readStamps = read
+        unreadStamps = unread
+        saveRead()
     }
 
     /// 按时间戳重算「已读」集合：标已读晚于标未读才算已读
@@ -476,12 +508,12 @@ final class NewsStore: ObservableObject {
     }
 
     func markAllRead(category: String) {
-        markAllRead(ids: items.filter { $0.category == category }.map(\.id))
+        markAllRead(ids: items.filter { $0.category == category }.map(\.stableKey))
     }
 
     /// 某个 RSS 订阅源下的全部条目
     func markAllRead(source: String) {
-        markAllRead(ids: items.filter { $0.category == RSSStore.groupKey && $0.sourceName == source }.map(\.id))
+        markAllRead(ids: items.filter { $0.category == RSSStore.groupKey && $0.sourceName == source }.map(\.stableKey))
     }
 
     private func markAllRead(ids: [String]) {
@@ -496,7 +528,7 @@ final class NewsStore: ObservableObject {
 
     /// 批量标未读只保留给调试场景，界面上不再暴露
     func markAllUnread(category: String) {
-        let ids = items.filter { $0.category == category }.map(\.id)
+        let ids = items.filter { $0.category == category }.map(\.stableKey)
         guard !ids.isEmpty else { return }
         let now = Date().timeIntervalSince1970
         for id in ids { unreadStamps[id] = now }
@@ -514,7 +546,7 @@ final class NewsStore: ObservableObject {
     private func rebuildUnread() {
         var map: [String: Int] = [:]
         var bySource: [String: Int] = [:]
-        for it in items where !readIDs.contains(it.id) {
+        for it in items where !readIDs.contains(it.stableKey) {
             map[it.category, default: 0] += 1
             if !it.sourceName.isEmpty { bySource[it.sourceName, default: 0] += 1 }
         }

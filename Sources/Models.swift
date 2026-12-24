@@ -112,6 +112,10 @@ struct NewsItem: Codable, Identifiable, Hashable {
         return URL(string: s)
     }
 
+    /// 稳定键：栏目 + 标题 + 发布时间。
+    /// 服务端条目的 id 会随重新发布/同步而变，已读状态改用这个键记录，升级 App、重新同步都不会丢。
+    var stableKey: String { "\(category)|\(title)|\(publishDate)" }
+
     /// 排序权重：日期优先，其次字符串
     var sortKey: (Date, String) {
         (date ?? Date(timeIntervalSince1970: 0), publishDate)
