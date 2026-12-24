@@ -1,0 +1,6 @@
+build/
+dmgstage/
+dist/
+*.dmg
+.DS_Store
+caricon/

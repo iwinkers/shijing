@@ -1,0 +1,400 @@
+import Foundation
+import AppKit
+
+// MARK: - 本地库
+
+@MainActor
+final class NewsStore: ObservableObject {
+    static let shared = NewsStore()
+
+    @Published private(set) var items: [NewsItem] = [] {
+        didSet { plainCache.removeAll(keepingCapacity: true) }
+    }
+    @Published var syncURL: String = UserDefaults.standard.string(forKey: "syncURL") ?? ""
+    @Published var status: String = ""
+    @Published var isBusy: Bool = false
+    /// 侧边栏搜索关键词（与应用搭一致：放在可观察对象上，搜索框直接双向绑定）
+    @Published var searchText: String = ""
+    @Published private(set) var lastSync: Date? = {
+        let t = UserDefaults.standard.double(forKey: "lastSync")
+        return t > 0 ? Date(timeIntervalSince1970: t) : nil
+    }()
+
+    /// 未读计数缓存：侧边栏每次重绘都要用，逐条扫描 700+ 条会拖慢切栏目
+    private var unreadCache: [String: Int] = [:]
+    /// 按来源（RSS 源标题）统计的未读数
+    private var unreadBySource: [String: Int] = [:]
+    /// 正文纯文本缓存（去掉 HTML 标签与实体），搜索正文时用
+    private var plainCache: [String: String] = [:]
+
+    /// 已读条目 id 集合（持久化到 read.json）
+    @Published private(set) var readIDs: Set<String> = []
+
+    let dbURL: URL
+    let inboxURL: URL
+    let readURL: URL
+
+    private init() {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let base = support.appendingPathComponent("市井", isDirectory: true)
+        let legacy = support.appendingPathComponent("每日新闻", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: base.path),
+           FileManager.default.fileExists(atPath: legacy.path) {
+            try? FileManager.default.moveItem(at: legacy, to: base)
+        }
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        dbURL = base.appendingPathComponent("news.json")
+        inboxURL = base.appendingPathComponent("inbox", isDirectory: true)
+        readURL = base.appendingPathComponent("read.json")
+        try? FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
+        load()
+        loadRead()
+        scanInbox()
+        rebuildUnread()
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                              object: nil, queue: .main) { _ in
+            Task { @MainActor in NewsStore.shared.scanInbox() }
+        }
+    }
+
+    /// 收件箱：把 JSON 丢进 inbox 目录即自动并入本地库，导入后移到 已导入/
+    func scanInbox() {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: inboxURL, includingPropertiesForKeys: nil) else { return }
+        let jsons = files.filter { $0.pathExtension.lowercased() == "json" }
+        guard !jsons.isEmpty else { return }
+        let done = inboxURL.appendingPathComponent("已导入", isDirectory: true)
+        try? fm.createDirectory(at: done, withIntermediateDirectories: true)
+        var added = 0
+        for url in jsons {
+            guard let data = try? Data(contentsOf: url), let list = decodeItems(data) else {
+                status = "收件箱里有无法解析的文件：\(url.lastPathComponent)"
+                continue
+            }
+            added += merge(list)
+            let stamp = Int(Date().timeIntervalSince1970)
+            let target = done.appendingPathComponent("\(stamp)-\(url.lastPathComponent)")
+            try? fm.moveItem(at: url, to: target)
+        }
+        status = "收件箱导入 \(jsons.count) 个文件，新增 \(added) 条，共 \(items.count) 条"
+    }
+
+    // MARK: 读写
+
+    private var decoder: JSONDecoder { JSONDecoder() }
+
+    private func decodeItems(_ data: Data) -> [NewsItem]? {
+        let dec = decoder
+        if let arr = try? dec.decode([NewsItem].self, from: data) { return arr }
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            for key in ["items", "data", "records", "news_items", "results", "list"] {
+                if let raw = obj[key],
+                   let sub = try? JSONSerialization.data(withJSONObject: raw),
+                   let arr = try? dec.decode([NewsItem].self, from: sub) {
+                    return arr
+                }
+            }
+        }
+        return nil
+    }
+
+    func load() {
+        if let data = try? Data(contentsOf: dbURL), let list = decodeItems(data) {
+            items = sorted(list)
+            status = "本地库 \(items.count) 条"
+            if pruneExpired() > 0 { save() }
+            return
+        }
+        // 首次启动：读取内置种子
+        if let url = Bundle.main.url(forResource: "seed", withExtension: "json"),
+           let data = try? Data(contentsOf: url),
+           let list = decodeItems(data) {
+            items = sorted(list)
+            pruneExpired()
+            status = "已载入内置内容 \(items.count) 条"
+            save()
+        } else {
+            items = []
+            status = "本地库为空"
+        }
+    }
+
+    private func sorted(_ list: [NewsItem]) -> [NewsItem] {
+        list.sorted { a, b in
+            let ka = a.sortKey, kb = b.sortKey
+            if ka.0 != kb.0 { return ka.0 > kb.0 }
+            if ka.1 != kb.1 { return ka.1 > kb.1 }
+            // 同一批次内按栏目固定顺序（今日要闻 → … → iOS 限免），再按标题
+            let ia = CategoryInfo.all.firstIndex { $0.key == a.category } ?? Int.max
+            let ib = CategoryInfo.all.firstIndex { $0.key == b.category } ?? Int.max
+            if ia != ib { return ia < ib }
+            return a.title < b.title
+        }
+    }
+
+    func save() {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        do {
+            let data = try enc.encode(items)
+            try data.write(to: dbURL, options: .atomic)
+            rebuildUnread()
+        } catch {
+            status = "保存失败：\(error.localizedDescription)"
+        }
+    }
+
+    /// 把某个订阅源的条目统一改挂到指定分组（用于旧数据迁移）
+    func retag(category: String, sourceName: String) {
+        guard !sourceName.isEmpty else { return }
+        var changed = false
+        for i in items.indices
+        where items[i].sourceName == sourceName && items[i].category != category {
+            items[i].category = category
+            changed = true
+        }
+        guard changed else { return }
+        items = sorted(items)
+        save()
+    }
+
+    // MARK: 保留策略
+
+    /// 只保留「本月 + 上月」，更早的内容自动清掉
+    /// 例：12 月删掉 10 月及更早，1 月删掉 11 月及更早
+    static var retentionCutoff: Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        let now = Date()
+        guard let startOfThisMonth = cal.date(from: cal.dateComponents([.year, .month], from: now))
+        else { return .distantPast }
+        return cal.date(byAdding: .month, value: -1, to: startOfThisMonth) ?? .distantPast
+    }
+
+    /// 清掉过期内容；返回清掉的条数
+    @discardableResult
+    func pruneExpired() -> Int {
+        let cutoff = Self.retentionCutoff
+        let before = items.count
+        // 日期解析失败的条目保留，避免格式异常导致误删
+        items = items.filter { item in
+            guard let d = item.date else { return true }
+            return d >= cutoff
+        }
+        let removed = before - items.count
+        guard removed > 0 else { return 0 }
+        // 已读记录只保留仍在库里的 id
+        let live = Set(items.map(\.id))
+        let stale = readIDs.subtracting(live)
+        if !stale.isEmpty {
+            readIDs.subtract(stale)
+            saveRead()
+        }
+        status = "已清理 \(removed) 条过期内容，共 \(items.count) 条"
+        return removed
+    }
+
+    // MARK: 合并
+
+    /// 以 (栏目 + 标题 + 发布时间) 去重，新内容覆盖旧内容
+    @discardableResult
+    func merge(_ incoming: [NewsItem]) -> Int {
+        var map: [String: NewsItem] = [:]
+        for it in items { map[Self.key(it)] = it }
+        var added = 0
+        for it in incoming {
+            let k = Self.key(it)
+            if map[k] == nil { added += 1 }
+            map[k] = it
+        }
+        items = sorted(Array(map.values))
+        pruneExpired()
+        save()
+        lastSync = Date()
+        UserDefaults.standard.set(lastSync!.timeIntervalSince1970, forKey: "lastSync")
+        return added
+    }
+
+    private static func key(_ it: NewsItem) -> String {
+        "\(it.category)|\(it.title)|\(it.publishDate)"
+    }
+
+    // MARK: 同步
+
+    func syncFromURL() {
+        let raw = syncURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: raw), !raw.isEmpty else {
+            status = "请先在「同步源」里填写数据地址"
+            return
+        }
+        isBusy = true
+        status = "正在同步…"
+        URLSession.shared.dataTask(with: url) { data, resp, err in
+            Task { @MainActor in
+                defer { self.isBusy = false }
+                if let err {
+                    self.status = "同步失败：\(err.localizedDescription)"
+                    return
+                }
+                guard let data, let list = self.decodeItems(data) else {
+                    self.status = "同步失败：返回内容不是有效新闻数据"
+                    return
+                }
+                let added = self.merge(list)
+                self.status = "同步完成：新增 \(added) 条，共 \(self.items.count) 条"
+            }
+        }.resume()
+    }
+
+    func importFile(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            guard let list = decodeItems(data) else {
+                status = "导入失败：文件不是有效新闻数据"
+                return
+            }
+            let added = merge(list)
+            status = "导入完成：新增 \(added) 条，共 \(items.count) 条"
+        } catch {
+            status = "导入失败：\(error.localizedDescription)"
+        }
+    }
+
+    func persistSyncURL() {
+        UserDefaults.standard.set(syncURL, forKey: "syncURL")
+    }
+
+    // MARK: 已读
+
+    private func loadRead() {
+        guard let data = try? Data(contentsOf: readURL),
+              let ids = try? JSONDecoder().decode([String].self, from: data) else { return }
+        readIDs = Set(ids)
+    }
+
+    private func saveRead() {
+        guard let data = try? JSONEncoder().encode(Array(readIDs)) else { return }
+        try? data.write(to: readURL, options: .atomic)
+    }
+
+    func isRead(_ id: String) -> Bool { readIDs.contains(id) }
+
+    func markRead(_ id: String) {
+        guard !id.isEmpty, !readIDs.contains(id) else { return }
+        readIDs.insert(id)
+        saveRead()
+        rebuildUnread()
+    }
+
+    func markUnread(_ id: String) {
+        guard readIDs.contains(id) else { return }
+        readIDs.remove(id)
+        saveRead()
+        rebuildUnread()
+    }
+
+    func markAllRead(category: String) {
+        let ids = items.filter { $0.category == category }.map(\.id)
+        guard !ids.isEmpty else { return }
+        readIDs.formUnion(ids)
+        saveRead()
+        rebuildUnread()
+        status = "已全部标为已读"
+    }
+
+    func markAllUnread(category: String) {
+        let ids = items.filter { $0.category == category }.map(\.id)
+        guard !ids.isEmpty else { return }
+        readIDs.subtract(ids)
+        saveRead()
+        rebuildUnread()
+        status = "已全部标为未读"
+    }
+
+    // MARK: 查询
+
+    /// 侧边栏徽标只显示未读数
+    var unreadCounts: [String: Int] { unreadCache }
+
+    private func rebuildUnread() {
+        var map: [String: Int] = [:]
+        var bySource: [String: Int] = [:]
+        for it in items where !readIDs.contains(it.id) {
+            map[it.category, default: 0] += 1
+            if !it.sourceName.isEmpty { bySource[it.sourceName, default: 0] += 1 }
+        }
+        unreadCache = map
+        unreadBySource = bySource
+    }
+
+    /// 某个 RSS 订阅源的未读数
+    func unreadCount(sourceName: String) -> Int { unreadBySource[sourceName] ?? 0 }
+
+    var categoryCounts: [String: Int] {
+        Dictionary(grouping: items, by: { $0.category }).mapValues(\.count)
+    }
+
+    /// 正文转纯文本（去标签、去实体、压缩空白），按条目 id 缓存
+    func plainText(of item: NewsItem) -> String {
+        if let cached = plainCache[item.id] { return cached }
+        var t = item.content
+        if !t.isEmpty {
+            t = t.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            let ents = ["&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">",
+                        "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&mdash;": "—",
+                        "&ndash;": "–", "&hellip;": "…", "&middot;": "·", "&ldquo;": "“",
+                        "&rdquo;": "”", "&lsquo;": "‘", "&rsquo;": "’", "&times;": "×"]
+            for (k, v) in ents { t = t.replacingOccurrences(of: k, with: v) }
+            t = t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        }
+        let full = t.isEmpty ? item.summary : item.summary + " " + t
+        plainCache[item.id] = full
+        return full
+    }
+
+    /// 关键词检索：标题 / 摘要 / 正文纯文本，空格分隔多个词时须全部命中
+    private func matches(_ item: NewsItem, keywords: [String]) -> Bool {
+        let body = plainText(of: item)
+        for k in keywords {
+            if item.title.localizedCaseInsensitiveContains(k) { continue }
+            if item.summary.localizedCaseInsensitiveContains(k) { continue }
+            if body.localizedCaseInsensitiveContains(k) { continue }
+            return false
+        }
+        return true
+    }
+
+    private func keywords(_ search: String) -> [String] {
+        search.split(whereSeparator: { $0.isWhitespace })
+            .map { String($0) }
+            .filter { !$0.isEmpty }
+    }
+
+    /// 全库搜索（跨栏目，正文也算）
+    func searchAll(_ search: String) -> [NewsItem] {
+        let ks = keywords(search)
+        guard !ks.isEmpty else { return items }
+        return items.filter { matches($0, keywords: ks) }
+    }
+
+    /// 只看某个 RSS 源（条目按来源名归属）；搜索框有词时改为全库搜索正文
+    func items(sourceName: String, search: String) -> [NewsItem] {
+        let ks = keywords(search)
+        if !ks.isEmpty { return searchAll(search) }
+        return items.filter { $0.sourceName == sourceName }
+    }
+
+    func items(in category: String?, search: String) -> [NewsItem] {
+        let ks = keywords(search)
+        if !ks.isEmpty { return searchAll(search) }
+        guard let category else { return items }
+        return items.filter { $0.category == category }
+    }
+
+    var latestDayText: String {
+        guard let first = items.first?.date else { return "暂无内容" }
+        return DateParsing.dayHeader.string(from: first)
+    }
+}

@@ -1,0 +1,415 @@
+import AppKit
+
+private func safe(_ a: [String?], _ i: Int) -> String? {
+    i >= 0 && i < a.count ? a[i] : nil
+}
+
+/// 详情弹层：比赛 / 乒乓球赛事
+final class DetailSheetController: NSWindowController {
+    private let match: Match?
+    private let pp: PpEvent?
+    private var scroll: NSScrollView!
+    private var stack: NSStackView!
+
+    init(match: Match) {
+        self.match = match
+        self.pp = nil
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 680),
+                           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        win.title = "详情"
+        win.center()
+        win.contentMinSize = NSSize(width: 720, height: 600)
+        super.init(window: win)
+        build()
+    }
+
+    init(pp: PpEvent) {
+        self.match = nil
+        self.pp = pp
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 680),
+                           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        win.title = "乒乓球 · \(pp.name ?? "")"
+        win.center()
+        win.contentMinSize = NSSize(width: 720, height: 600)
+        super.init(window: win)
+        build()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func build() {
+        guard let root = window?.contentView else { return }
+        scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(scroll)
+        stack = NSStackView()
+        stack.orientation = .vertical
+        stack.spacing = 16
+        stack.alignment = .leading
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        scroll.documentView = stack
+        NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: root.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: scroll.leadingAnchor, constant: 28),
+            stack.topAnchor.constraint(equalTo: scroll.topAnchor, constant: 20),
+            stack.widthAnchor.constraint(equalToConstant: 664),
+        ])
+
+        if let match { renderMatch(match) }
+        if let pp { renderPp(pp) }
+    }
+
+    private func addSection(_ title: String) {
+        let h = UI.label(text: title, font: .systemFont(ofSize: 14, weight: .semibold), color: .labelColor)
+        stack.addArrangedSubview(h)
+    }
+
+    // MARK: - 比赛详情
+
+    private func renderMatch(_ m: Match) {
+        let live = DataStore.isLive(m)
+        let midScore = m.res == "todo" ? (live ? "进行中" : "即将开始") : (m.score ?? "")
+        let midLabel = m.res == "todo" ? (live ? "LIVE" : "未开赛") : (DataStore.shared.resLabel[m.res ?? ""] ?? "")
+
+        // 比分卡
+        let card = CardView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.distribution = .fillEqually
+        row.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(row)
+        let left = sideView(team: DataStore.shared.cnFlag + (m.team ?? ""), sub: (DataStore.shared.catLabel[m.cat ?? ""] ?? "") + " · " + (m.title ?? ""))
+        let mid = NSStackView()
+        mid.orientation = .vertical
+        mid.alignment = .centerX
+        mid.addArrangedSubview(UI.label(text: midScore, font: .systemFont(ofSize: 20, weight: .bold), alignment: .center))
+        mid.addArrangedSubview(UI.label(text: midLabel, font: .systemFont(ofSize: 12), color: .secondaryLabelColor, alignment: .center))
+        let right = sideView(team: (m.opp ?? ""), sub: UI.dateLabel(m.date), align: .right)
+        row.addArrangedSubview(left); row.addArrangedSubview(mid); row.addArrangedSubview(right)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
+            row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            row.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
+            row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
+            card.heightAnchor.constraint(greaterThanOrEqualToConstant: 104),
+        ])
+        stack.addArrangedSubview(card)
+        card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        // 元信息
+        var meta: [(String, String)] = [("赛事", m.title ?? "")]
+        if let t = m.time { meta.append(("开球时间", t)) }
+        if let v = m.venue { meta.append(("比赛场地", v)) }
+        if let n = m.note { meta.append(("赛事备注", n)) }
+        if let q = m.detail?.quarters { meta.append(("节次比分", q)) }
+        if let a = m.detail?.attendance { meta.append(("现场观众", a)) }
+        if let f = m.detail?.formation { meta.append(("阵型", "\(f.cn ?? "") · \(f.op ?? "")")) }
+        let mg = metaGrid(meta)
+        stack.addArrangedSubview(mg)
+        mg.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        if let stats = m.detail?.stats, !stats.isEmpty {
+            addSection("技术统计")
+            stats.forEach { row in
+                let a = safe(row, 1) ?? "", b = safe(row, 2) ?? ""
+                let sr = statRow(label: safe(row, 0) ?? "", a: a, b: b)
+                stack.addArrangedSubview(sr)
+                sr.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
+        }
+
+        if let v = m.detail?.value {
+            addSection("身价对比")
+            let cmp = NSStackView()
+            cmp.distribution = .fillEqually
+            cmp.translatesAutoresizingMaskIntoConstraints = false
+            let vcn = NSStackView(); vcn.orientation = .vertical; vcn.alignment = .centerX
+            vcn.translatesAutoresizingMaskIntoConstraints = false
+            vcn.addArrangedSubview(UI.label(text: v.cn ?? "", font: .systemFont(ofSize: 17, weight: .bold), alignment: .center))
+            vcn.addArrangedSubview(UI.label(text: m.team ?? "", font: .systemFont(ofSize: 12), color: .secondaryLabelColor, alignment: .center))
+            let vop = NSStackView(); vop.orientation = .vertical; vop.alignment = .centerX
+            vop.translatesAutoresizingMaskIntoConstraints = false
+            vop.addArrangedSubview(UI.label(text: v.op ?? "", font: .systemFont(ofSize: 17, weight: .bold), alignment: .center))
+            vop.addArrangedSubview(UI.label(text: m.opp ?? "", font: .systemFont(ofSize: 12), color: .secondaryLabelColor, alignment: .center))
+            cmp.addArrangedSubview(vcn); cmp.addArrangedSubview(UI.label(text: "VS", alignment: .center)); cmp.addArrangedSubview(vop)
+            stack.addArrangedSubview(cmp)
+            cmp.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            if let n = v.note { stack.addArrangedSubview(UI.label(text: n, font: .systemFont(ofSize: 12), color: .secondaryLabelColor)) }
+            if let age = m.detail?.age {
+                stack.addArrangedSubview(UI.label(text: "首发平均年龄：\(m.team ?? "") \(age.cn ?? "") · \(m.opp ?? "") \(age.op ?? "")", font: .systemFont(ofSize: 12), color: .secondaryLabelColor))
+            }
+        }
+
+        if let lu = m.detail?.lineup {
+            addSection("首发阵容")
+            let lg = lineupGrid(lu.cn, title: m.team ?? "", other: lu.op, otherTitle: m.opp ?? "")
+            stack.addArrangedSubview(lg)
+            lg.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
+        if let subs = m.detail?.subs {
+            if let c = subs.cn, !c.isEmpty {
+                addSection("换人调整 · \(m.team ?? "")")
+                c.forEach { stack.addArrangedSubview(UI.label(text: "· " + $0)) }
+            }
+            if let o = subs.op, !o.isEmpty {
+                addSection("换人调整 · \(m.opp ?? "")")
+                o.forEach { stack.addArrangedSubview(UI.label(text: "· " + $0)) }
+            }
+        }
+
+        if let ev = m.detail?.events, !ev.isEmpty {
+            addSection("比赛事件")
+            ev.forEach { e in
+                let row = NSStackView()
+                row.spacing = 8
+                row.addArrangedSubview(UI.label(text: e.m ?? "", font: .systemFont(ofSize: 12), color: .secondaryLabelColor))
+                row.addArrangedSubview(UI.label(text: e.tag ?? "", font: .systemFont(ofSize: 12, weight: .semibold), color: .controlAccentColor))
+                row.addArrangedSubview(UI.label(text: e.tx ?? ""))
+                stack.addArrangedSubview(row)
+            }
+        }
+
+        // 球员技术统计
+        if let bx = DataStore.shared.boxScores[m.date ?? ""] {
+            addSection("球员技术统计")
+            let b1 = boxScoreBlock(name: m.team ?? "", rows: bx.cn, pm: DataStore.shared.boxPM[m.date ?? ""]?.cn)
+            stack.addArrangedSubview(b1)
+            b1.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            let b2 = boxScoreBlock(name: m.opp ?? "", rows: bx.op, pm: DataStore.shared.boxPM[m.date ?? ""]?.op)
+            stack.addArrangedSubview(b2)
+            b2.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
+        if let notes = m.detail?.notes, !notes.isEmpty {
+            addSection("比赛要点")
+            notes.forEach { stack.addArrangedSubview(UI.label(text: "· " + $0)) }
+        } else if let n = m.note {
+            addSection("已知信息")
+            stack.addArrangedSubview(UI.label(text: "· " + n))
+        }
+
+        if canAddCal(m) {
+            let btn = NSButton(title: "添加到系统日历", target: self, action: #selector(addToCalendar))
+            btn.bezelStyle = .rounded
+            stack.addArrangedSubview(btn)
+        }
+    }
+
+    private func sideView(team: String, sub: String, align: NSTextAlignment = .left) -> NSStackView {
+        let v = NSStackView()
+        v.orientation = .vertical
+        v.alignment = .leading
+        v.translatesAutoresizingMaskIntoConstraints = false
+        v.addArrangedSubview(UI.label(text: team, font: .systemFont(ofSize: 14, weight: .semibold), alignment: align))
+        v.addArrangedSubview(UI.label(text: sub, font: .systemFont(ofSize: 11), color: .secondaryLabelColor, alignment: align, lines: 2))
+        return v
+    }
+
+    private func metaGrid(_ items: [(String, String)]) -> NSView {
+        let grid = NSStackView()
+        grid.orientation = .vertical
+        grid.spacing = 8
+        grid.alignment = .leading
+        items.forEach { k, v in
+            let row = NSStackView()
+            row.spacing = 12
+            row.translatesAutoresizingMaskIntoConstraints = false
+            row.addArrangedSubview(UI.label(text: k, font: .systemFont(ofSize: 12, weight: .semibold), color: .secondaryLabelColor))
+            row.addArrangedSubview(UI.label(text: v, lines: 3))
+            grid.addArrangedSubview(row)
+        }
+        let card = CardView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(grid)
+        NSLayoutConstraint.activate([
+            grid.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
+            grid.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            grid.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
+            grid.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14),
+        ])
+        return card
+    }
+
+    private func statRow(label: String, a: String, b: String) -> NSView {
+        let pct: CGFloat = {
+            let na = Double(a.replacingOccurrences(of: "%", with: "")) ?? 0
+            let nb = Double(b.replacingOccurrences(of: "%", with: "")) ?? 0
+            if na + nb == 0 { return 0.5 }
+            return max(0.04, min(0.96, na / (na + nb)))
+        }()
+        let row = NSStackView()
+        row.spacing = 10
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let va = UI.label(text: a, font: .systemFont(ofSize: 12, weight: .semibold), alignment: .left)
+        let bar = NSView()
+        bar.wantsLayer = true
+        bar.layer?.cornerRadius = 4
+        let left = NSView(); left.wantsLayer = true; left.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        left.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(left)
+        NSLayoutConstraint.activate([
+            left.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            left.topAnchor.constraint(equalTo: bar.topAnchor),
+            left.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+            left.widthAnchor.constraint(equalTo: bar.widthAnchor, multiplier: pct),
+            bar.heightAnchor.constraint(equalToConstant: 8),
+        ])
+        let vb = UI.label(text: b, font: .systemFont(ofSize: 12, weight: .semibold), alignment: .right)
+        row.addArrangedSubview(va); row.addArrangedSubview(bar); row.addArrangedSubview(vb)
+        va.widthAnchor.constraint(equalToConstant: 54).isActive = true
+        vb.widthAnchor.constraint(equalToConstant: 54).isActive = true
+        return row
+    }
+
+    private func lineupGrid(_ cn: [[String?]]?, title: String, other: [[String?]]?, otherTitle: String) -> NSView {
+        let grid = NSStackView()
+        grid.distribution = .fillEqually
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        grid.addArrangedSubview(sideColumn(cn, title: title))
+        if let other, !other.isEmpty { grid.addArrangedSubview(sideColumn(other, title: otherTitle)) }
+        return grid
+    }
+
+    private func sideColumn(_ rows: [[String?]]?, title: String) -> NSStackView {
+        let col = NSStackView()
+        col.orientation = .vertical
+        col.spacing = 6
+        col.alignment = .leading
+        col.translatesAutoresizingMaskIntoConstraints = false
+        col.addArrangedSubview(UI.label(text: title, font: .systemFont(ofSize: 13, weight: .semibold)))
+        rows?.forEach { r in
+            let name = safe(r, 0) ?? ""
+            let extra = [safe(r, 1), safe(r, 2)].compactMap { $0?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != "·" }.joined(separator: " · ")
+            col.addArrangedSubview(UI.label(text: name + (extra.isEmpty ? "" : "（\(extra)）"), font: .systemFont(ofSize: 12), lines: 2))
+        }
+        return col
+    }
+
+    private func boxScoreBlock(name: String, rows: [[String?]]?, pm: [Int?]?) -> NSView {
+        let block = NSStackView()
+        block.orientation = .vertical
+        block.spacing = 6
+        block.alignment = .leading
+        block.translatesAutoresizingMaskIntoConstraints = false
+        block.addArrangedSubview(UI.label(text: name, font: .systemFont(ofSize: 13, weight: .semibold)))
+        let cols = ["球员", "时间", "得分", "篮板", "助攻", "抢断", "盖帽", "失误", "犯规", "投篮", "三分", "罚球", "+/-"]
+        let head = rowView(cols)
+        block.addArrangedSubview(head)
+        rows?.enumerated().forEach { i, r in
+            let vals = Array(r.dropFirst(1))
+            let pmv = pm?[i]
+            let display = vals.enumerated().map { idx, v -> String in
+                if idx == vals.count - 1, let pmv = pmv { return pmv > 0 ? "+\(pmv)" : "\(pmv)" }
+                return v ?? "—"
+            }
+            block.addArrangedSubview(rowView([safe(r, 0) ?? ""] + display))
+        }
+        return block
+    }
+
+    private func rowView(_ vals: [String]) -> NSView {
+        let row = NSStackView()
+        row.distribution = .fillEqually
+        row.translatesAutoresizingMaskIntoConstraints = false
+        vals.forEach { row.addArrangedSubview(UI.label(text: $0, font: .systemFont(ofSize: 11), lines: 1)) }
+        return row
+    }
+
+    // MARK: - 乒乓球详情
+
+    private func renderPp(_ e: PpEvent) {
+        let st = DataStore.ppStatus(e)
+        let card = CardView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        let row = NSStackView()
+        row.distribution = .fillEqually
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let left = sideView(team: DataStore.shared.cnFlag + "中国乒乓球队", sub: "乒乓球 · \(e.name ?? "")")
+        let mid = NSStackView(); mid.orientation = .vertical; mid.alignment = .centerX
+        mid.addArrangedSubview(UI.label(text: st.label, font: .systemFont(ofSize: 17, weight: .bold), alignment: .center))
+        mid.addArrangedSubview(UI.label(text: st.sub, font: .systemFont(ofSize: 12), color: .secondaryLabelColor, alignment: .center))
+        let right = sideView(team: "\(UI.splitDate(e.start).md) ~ \(UI.splitDate(e.end).md)", sub: e.venue ?? "", align: .right)
+        row.addArrangedSubview(left); row.addArrangedSubview(mid); row.addArrangedSubview(right)
+        card.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
+            row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            row.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
+            row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
+            card.heightAnchor.constraint(greaterThanOrEqualToConstant: 104),
+        ])
+        stack.addArrangedSubview(card)
+        card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        let meta: [(String, String)] = [("赛事", e.name ?? ""), ("状态", st.label), ("赛期", "\(UI.dateLabel(e.start)) ~ \(UI.dateLabel(e.end))"), ("地点", e.venue ?? "")]
+        let mg = metaGrid(meta)
+        stack.addArrangedSubview(mg)
+        mg.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        if let sq = e.squad, !sq.isEmpty {
+            addSection("中国队参赛阵容")
+            sq.forEach { g in
+                stack.addArrangedSubview(UI.label(text: g.label ?? "", font: .systemFont(ofSize: 13, weight: .semibold)))
+                if let players = g.players { stack.addArrangedSubview(UI.label(text: players.joined(separator: "、"))) }
+            }
+        }
+        if let rounds = e.rounds, !rounds.isEmpty {
+            addSection("团体赛各轮结果")
+            rounds.forEach { g in
+                stack.addArrangedSubview(UI.label(text: g.label ?? "", font: .systemFont(ofSize: 13, weight: .semibold)))
+                g.rs?.forEach { r in
+                    stack.addArrangedSubview(UI.label(text: "\(r.r ?? "")：\(r.txt ?? "")", lines: 2))
+                }
+            }
+        }
+        if let finals = e.finals, !finals.isEmpty {
+            addSection("决赛结果")
+            finals.forEach { f in
+                stack.addArrangedSubview(UI.label(text: "\(UI.dateLabel(f.date)) \(f.label ?? "")" + (f.time.map { " · \($0)" } ?? ""), lines: 2))
+            }
+        }
+        if let n = e.note {
+            addSection("备注")
+            stack.addArrangedSubview(UI.label(text: n, lines: 0))
+        }
+    }
+
+    // MARK: - 日历导出
+
+    private func canAddCal(_ m: Match) -> Bool {
+        guard m.res == "todo", m.cat == "football" || m.cat == "basketball", let t = m.time, !t.isEmpty else { return false }
+        return !DataStore.isLive(m)
+    }
+
+    @objc private func addToCalendar() {
+        guard let m = match, let date = m.date, let time = m.time else { return }
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "zh_CN")
+        fmt.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        guard let start = fmt.date(from: date + " " + time + ":00") else { return }
+        let dur = (m.cat == "basketball") ? 150 : 120
+        let end = start.addingTimeInterval(TimeInterval(dur * 60))
+        let utc = TimeZone(identifier: "UTC")!
+        let iso: (Date) -> String = { d in
+            let g = Calendar(identifier: .gregorian).dateComponents(in: utc, from: d)
+            return String(format: "%04d%02d%02dT%02d%02d%02dZ", g.year!, g.month!, g.day!, g.hour!, g.minute!, g.second!)
+        }
+        let esc: (String) -> String = { $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: ";", with: "\\;").replacingOccurrences(of: ",", with: "\\,") }
+        let summary = esc((m.title.map { $0 + "：" } ?? "") + DataStore.shared.cnFlag + (m.team ?? "") + " vs " + (m.opp ?? ""))
+        let ics = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Doubao//ChinaTeams//ZH","CALSCALE:GREGORIAN","METHOD:PUBLISH",
+                   "BEGIN:VEVENT","UID:match-\(date)-\(m.opp ?? "")-\(Int.random(in: 100000...999999))@doubao.app",
+                   "DTSTAMP:\(iso(Date()))","DTSTART:\(iso(start))","DTEND:\(iso(end))",
+                   "SUMMARY:\(summary)","LOCATION:\(esc(m.venue ?? ""))","DESCRIPTION:\(esc(m.note ?? ""))","END:VEVENT","END:VCALENDAR"].joined(separator: "\r\n")
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("中国之队赛程-\(date)-\(m.opp ?? "").ics")
+        try? ics.data(using: .utf8)?.write(to: tmp)
+        NSWorkspace.shared.open(tmp)
+    }
+}

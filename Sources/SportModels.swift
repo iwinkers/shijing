@@ -1,0 +1,288 @@
+import AppKit
+
+// MARK: - 宽松 JSON 值（兼容 null / 数字 / 字符串混合的球员行）
+
+enum JSONValue: Decodable {
+    case string(String)
+    case number(Double)
+    case bool(Bool)
+    case array([JSONValue])
+    case object([String: JSONValue])
+    case null
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null; return }
+        if let v = try? c.decode(String.self) { self = .string(v); return }
+        if let v = try? c.decode(Double.self) { self = .number(v); return }
+        if let v = try? c.decode(Bool.self) { self = .bool(v); return }
+        if let v = try? c.decode([JSONValue].self) { self = .array(v); return }
+        if let v = try? c.decode([String: JSONValue].self) { self = .object(v); return }
+        self = .null
+    }
+
+    var string: String? {
+        switch self {
+        case .string(let v): return v
+        case .number(let v):
+            return v.rounded() == v ? String(Int(v)) : String(v)
+        case .bool(let v): return v ? "true" : "false"
+        case .null: return nil
+        default: return nil
+        }
+    }
+    var int: Int? {
+        switch self {
+        case .number(let v): return Int(v)
+        case .string(let v): return Int(v)
+        default: return nil
+        }
+    }
+    var arr: [JSONValue]? { if case .array(let v) = self { return v }; return nil }
+    var obj: [String: JSONValue]? { if case .object(let v) = self { return v }; return nil }
+
+    var any: Any {
+        switch self {
+        case .string(let v): return v
+        case .number(let v): return v
+        case .bool(let v): return v
+        case .array(let v): return v.map { $0.any }
+        case .object(let v): return v.mapValues { $0.any }
+        case .null: return NSNull()
+        }
+    }
+}
+
+func str(_ v: JSONValue?) -> String? { v?.string }
+func strArray(_ v: JSONValue?) -> [String]? { v?.arr?.compactMap { $0.string } }
+func strRow(_ v: JSONValue?) -> [String?]? { v?.arr?.map { $0.string } }
+func strGrid(_ v: JSONValue?) -> [[String?]]? { v?.arr?.compactMap { strRow($0) } }
+
+// MARK: - 模型
+
+struct MatchEvent: Decodable {
+    let m: String?; let side: String?; let tag: String?; let tx: String?
+}
+
+struct MatchDetail: Decodable {
+    let stats: [[String?]]?
+    let lineup: Lineup?
+    let subs: Subs?
+    let events: [MatchEvent]?
+    let notes: [String]?
+    let quarters: String?
+    let attendance: String?
+    let formation: Formation?
+    let value: ValueCmp?
+    let age: AgeCmp?
+}
+
+struct Lineup: Decodable { let cn: [[String?]]?; let op: [[String?]]? }
+struct Subs: Decodable { let cn: [String]?; let op: [String]? }
+struct Formation: Decodable { let cn: String?; let op: String? }
+struct ValueCmp: Decodable { let cn: String?; let op: String?; let note: String? }
+struct AgeCmp: Decodable { let cn: String?; let op: String? }
+
+struct Match: Decodable {
+    let date: String?; let cat: String?; let team: String?; let title: String?
+    let opp: String?; let score: String?; let res: String?; let venue: String?
+    let time: String?; let note: String?; let medal: String?
+    let detail: MatchDetail?
+}
+
+struct News: Decodable {
+    let cat: String?; let date: String?; let title: String?
+    let src: String?; let url: String?; let img: String?
+}
+
+struct PpFinal: Decodable { let label: String?; let date: String?; let time: String? }
+struct PpSquad: Decodable { let label: String?; let players: [String]? }
+struct PpRoundRow: Decodable { let r: String?; let txt: String? }
+struct PpRound: Decodable { let label: String?; let rs: [PpRoundRow]? }
+
+struct PpEvent: Decodable {
+    let id: String?; let name: String?; let acc: String?; let venue: String?
+    let start: String?; let end: String?; let status: String?; let note: String?
+    let finals: [PpFinal]?; let squad: [PpSquad]?; let rounds: [PpRound]?
+}
+
+struct SquadGroup: Decodable { let label: String?; let list: [[String?]]? }
+struct Squad: Decodable { let name: String?; let coach: String?; let meta: String?; let groups: [SquadGroup]? }
+
+struct Rank: Decodable {
+    let team: String?; let org: String?; let rank: Int?
+    let upd: String?; let note: String?; let sport: String?
+}
+
+struct PpRankEntry: Decodable {
+    let r: Int?; let cn: String?; let en: String?; let asName: String?
+    let pts: Int?; let ch: String?; let f: String?
+    enum CodingKeys: String, CodingKey { case r, cn, en, pts, ch, f; case asName = "as" }
+}
+
+struct PpRankEvent: Decodable {
+    let key: String?; let name: String?; let note: String?; let list: [PpRankEntry]?
+}
+
+struct BoxMeta: Decodable { let date: String?; let title: String?; let venue: String?; let q: [String]? }
+struct BoxTeam: Decodable {
+    let name: String?; let crest: String?; let score: Int?
+    let win: Bool?; let logo: String?
+    let starters: [[String?]]?; let bench: [[String?]]?; let total: [String?]?
+}
+struct BoxGame: Decodable {
+    let meta: BoxMeta?; let por: BoxTeam?; let away: BoxTeam?
+}
+
+struct YangSchedule: Decodable {
+    let date: String?; let cat: String?; let home: Bool?; let opp: String?
+    let abbr: String?; let venue: String?; let finished: Bool?
+    let score: String?; let res: String?; let box: BoxGame?; let yang: String?
+}
+
+struct BoxScore: Decodable { let cn: [[String?]]?; let op: [[String?]]? }
+struct BoxPM: Decodable { let cn: [Int?]?; let op: [Int?]? }
+
+// MARK: - 数据加载与派生
+
+@MainActor
+final class DataStore {
+    static let shared = DataStore()
+
+    private(set) var matches: [Match] = []
+    private(set) var news: [News] = []
+    private(set) var ppEvents: [PpEvent] = []
+    private(set) var ranks: [Rank] = []
+    private(set) var squads: [String: Squad] = [:]
+    private(set) var ppRankEvents: [PpRankEvent] = []
+    private(set) var yangSched: [YangSchedule] = []
+    private(set) var boxScores: [String: BoxScore] = [:]
+    private(set) var boxPM: [String: BoxPM] = [:]
+    private(set) var ppRankAsof: String = ""
+    private(set) var cnFlag: String = "🇨🇳"
+    private(set) var yangPhoto: String = ""
+    private(set) var resLabel: [String: String] = [:]
+    private(set) var catLabel: [String: String] = [:]
+    private(set) var ppGroups: [String: PpGroup] = [:]
+
+    struct PpGroup: Decodable { let name: String?; let ids: [String]? }
+
+    private init() { load() }
+
+    private func load() {
+        guard let url = Bundle.main.url(forResource: "data", withExtension: "json", subdirectory: "data"),
+              let data = try? Data(contentsOf: url) else {
+            NSLog("✗ data.json 未找到"); return
+        }
+        do {
+            let root = try JSONDecoder().decode([String: JSONValue].self, from: data)
+            matches = decode([Match].self, root["RAW_DATA"]) ?? []
+            news = decode([News].self, root["NEWS"]) ?? []
+            ppEvents = decode([PpEvent].self, root["PP_CAL"]) ?? []
+            ranks = decode([Rank].self, root["RANKS"]) ?? []
+            squads = decode([String: Squad].self, root["SQUADS"]) ?? [:]
+            ppRankEvents = decode([PpRankEvent].self, root["PP_RANKS"]) ?? []
+            yangSched = decode([YangSchedule].self, root["YANG_SCHED"]) ?? []
+            boxScores = decode([String: BoxScore].self, root["BOXSCORES"]) ?? [:]
+            boxPM = decode([String: BoxPM].self, root["BOXPM"]) ?? [:]
+            ppGroups = decode([String: PpGroup].self, root["PP_GROUPS"]) ?? [:]
+            ppRankAsof = str(root["PP_RANK_ASOF"]) ?? ""
+            cnFlag = str(root["CN_FLAG"]) ?? "🇨🇳"
+            yangPhoto = str(root["YANG_PHOTO"]) ?? ""
+            resLabel = decode([String: String].self, root["RES"]) ?? [:]
+            catLabel = decode([String: String].self, root["CAT"]) ?? [:]
+        } catch {
+            NSLog("✗ 解码 data.json 失败：\(error)")
+        }
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, _ v: JSONValue?) -> T? {
+        guard let v = v else { return nil }
+        guard let data = try? JSONSerialization.data(withJSONObject: v.any, options: .fragmentsAllowed) else { return nil }
+        return try? JSONDecoder().decode(T.self, from: data)
+    }
+
+    // MARK: - 派生筛选
+
+    /// 按导航栏目过滤赛程
+    func matches(for nav: String) -> [Match] {
+        matches.filter { Self.teamFilter($0, nav: nav) }
+    }
+
+    static func teamFilter(_ m: Match, nav: String) -> Bool {
+        switch nav {
+        case "foot": return m.team == "中国男足" || m.team == "中国女足"
+        case "basket": return m.team == "中国男篮" || m.team == "中国女篮"
+        case "u": return (m.team ?? "").contains("U")
+        default: return true
+        }
+    }
+
+    func squadKeys(for nav: String) -> [String] {
+        switch nav {
+        case "foot": return ["mfoot", "wfoot"]
+        case "basket": return ["mbasket", "wbasket"]
+        case "u": return ["u"]
+        default: return []
+        }
+    }
+
+    /// 比赛是否进行中（开赛起 3 小时窗口）
+    static func isLive(_ m: Match) -> Bool {
+        guard m.res == "todo", let d = m.date, let t = m.time else { return false }
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "zh_CN")
+        fmt.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        guard let start = fmt.date(from: d + " " + t + ":00") else { return false }
+        let end = start.addingTimeInterval(3 * 3600)
+        let now = Date()
+        return now >= start && now < end
+    }
+
+    /// 按状态分组：进行中 / 待赛 / 已完，保持网页排序口径
+    func grouped(_ list: [Match]) -> (live: [Match], todo: [Match], done: [Match]) {
+        let live = list.filter { Self.isLive($0) }.sorted { key($0) < key($1) }
+        let todo = list.filter { $0.res == "todo" && !Self.isLive($0) }.sorted { key($0) < key($1) }
+        let done = list.filter { $0.res != "todo" }.sorted { key($0) > key($1) }
+        return (live, todo, done)
+    }
+
+    private func key(_ m: Match) -> String { (m.date ?? "") + (m.time ?? "") }
+
+    /// 乒乓球分组
+    func ppEvents(group: String) -> [PpEvent] {
+        guard let ids = ppGroups[group]?.ids else { return [] }
+        return ppEvents.filter { $0.id.map { ids.contains($0) } ?? false }
+    }
+
+    static func ppStatus(_ e: PpEvent) -> (label: String, sub: String) {
+        switch e.status {
+        case "done": return ("已完成", "结束")
+        case "live", "ongoing": return ("进行中", "正在进行")
+        default: return ("即将开始", "未开始")
+        }
+    }
+
+    /// 某日（YYYY-MM-DD）的足球篮球比赛
+    func matches(on day: String) -> [Match] { matches.filter { $0.date == day } }
+    /// 某日乒乓球赛事
+    func ppEvents(on day: String) -> [PpEvent] {
+        ppEvents.filter {
+            guard let s = $0.start, let e = $0.end,
+                  let sd = DateFormatter.short.date(from: s),
+                  let ed = DateFormatter.short.date(from: e),
+                  let d = DateFormatter.short.date(from: day) else { return false }
+            return d >= sd && d <= ed
+        }
+    }
+}
+
+extension DateFormatter {
+    static let short: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+}

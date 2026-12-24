@@ -1,0 +1,870 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+// MARK: - 主题
+
+enum Theme {
+    static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
+    static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
+    static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
+    static let appVersion = "1.31"
+}
+
+// MARK: - 根视图
+
+struct RootView: View {
+    @EnvironmentObject private var store: NewsStore
+
+    @State private var selectedCategory: String? = UserDefaults.standard.string(forKey: "selectedCategory")
+        ?? CategoryInfo.all.first?.key
+    @State private var selectedItemID: String?
+    @State private var showSyncSheet = false
+    @State private var showRSSSheet = false
+    @State private var showImporter = false
+
+    /// 选中项：新闻栏目是栏目 key，RSS 订阅源是 "rss:<feedId>"
+    private var selectedFeed: RSSFeed? {
+        guard let sel = selectedCategory, sel.hasPrefix("rss:") else { return nil }
+        let id = String(sel.dropFirst(4))
+        return RSSStore.shared.feeds.first { $0.id == id }
+    }
+
+    /// 体育栏目："sport:<key>"
+    private var selectedSport: String? {
+        guard let sel = selectedCategory, sel.hasPrefix("sport:") else { return nil }
+        return String(sel.dropFirst(6))
+    }
+
+    private var trimmedSearch: String {
+        store.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isSearching: Bool { !trimmedSearch.isEmpty }
+
+    private var listTitle: String {
+        if isSearching {
+            return "搜索“\(trimmedSearch)”"
+        }
+        if let feed = selectedFeed { return feed.title }
+        if let sport = selectedSport {
+            return SportNav.items.first(where: { $0.key == sport })?.title ?? "体育"
+        }
+        return CategoryInfo.title(for: selectedCategory ?? "")
+    }
+
+    private var visibleItems: [NewsItem] {
+        if isSearching { return store.searchAll(store.searchText) }
+        if let feed = selectedFeed {
+            return store.items(sourceName: feed.title, search: store.searchText)
+        }
+        return store.items(in: selectedCategory, search: store.searchText)
+    }
+
+    private var selectedItem: NewsItem? {
+        guard let id = selectedItemID else { return nil }
+        return store.items.first { $0.id == id } ?? visibleItems.first { $0.id == id }
+    }
+
+    private var sidebar: some View {
+        SidebarView(selection: $selectedCategory)
+            .navigationSplitViewColumnWidth(232)
+    }
+
+    /// 体育栏目：两列（侧边栏 + 面板），不再保留第三列详情，也就没有「未选择内容」占位
+    private var sportSplit: some View {
+        NavigationSplitView {
+            sidebar
+        } detail: {
+            SportPanelRepresentable(key: selectedSport ?? "")
+                .navigationTitle(listTitle)
+                .navigationSubtitle("")
+                .navigationSplitViewColumnWidth(min: 360, ideal: 780, max: 1200)
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    private var newsSplit: some View {
+        NavigationSplitView {
+            sidebar
+        } content: {
+            NewsListView(
+                items: visibleItems,
+                selection: $selectedItemID,
+                categoryTitle: listTitle,
+                showCategory: isSearching
+            )
+            .navigationSplitViewColumnWidth(min: 320, ideal: 404, max: 500)
+        } detail: {
+            DetailView(item: selectedItem)
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    var body: some View {
+        Group {
+            if selectedSport != nil {
+                sportSplit
+            } else {
+                newsSplit
+            }
+        }
+        .tint(Theme.accent)
+        .fileImporter(isPresented: $showImporter,
+                      allowedContentTypes: [.json, .data],
+                      allowsMultipleSelection: false) { result in
+            if case let .success(urls) = result, let first = urls.first {
+                store.importFile(first)
+            }
+        }
+        .sheet(isPresented: $showSyncSheet) {
+            SyncSheet()
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $showRSSSheet) {
+            RSSSheet()
+                .environmentObject(store)
+        }
+        .task {
+            await RSSStore.shared.refreshIfStale()
+        }
+        .onChange(of: store.items) { _, _ in
+            if selectedItemID == nil { selectedItemID = visibleItems.first?.id }
+        }
+        .onAppear {
+            if selectedItemID == nil { selectedItemID = visibleItems.first?.id }
+        }
+        .onChange(of: selectedCategory) { _, newValue in
+            selectedItemID = visibleItems.first?.id
+            if let newValue { UserDefaults.standard.set(newValue, forKey: "selectedCategory") }
+        }
+        .onChange(of: store.searchText) { _, _ in
+            selectedItemID = visibleItems.first?.id
+        }
+        .onChange(of: selectedItemID) { _, newValue in
+            if let newValue { store.markRead(newValue) }
+        }
+    }
+}
+
+// MARK: - 侧边栏
+
+struct SidebarView: View {
+    @EnvironmentObject private var store: NewsStore
+    @Environment(\.controlActiveState) private var controlActiveState
+    @Binding var selection: String?
+    @FocusState private var searchFocused: Bool
+
+    @ObservedObject private var rss = RSSStore.shared
+    @State private var showRSSSheet = false
+
+    private var counts: [String: Int] { store.unreadCounts }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            BrandHeader()
+            searchField
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+            sidebarList
+        }
+        .sheet(isPresented: $showRSSSheet) {
+            RSSSheet()
+                .environmentObject(store)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .focusSidebarSearch)) { _ in
+            searchFocused = true
+        }
+    }
+
+    /// 列表单独一层：品牌区不再挂在滚动视图的 safeAreaInset 上，
+    /// 避免列表出现滚动条 / 切页时把品牌区和红绿灯的间距带偏（与应用搭一致）。
+    private var sidebarList: some View {
+        List(selection: $selection) {
+            Section {
+                ForEach(CategoryInfo.all) { c in
+                    SidebarRow(symbol: c.symbol, title: c.title,
+                               count: counts[c.key] ?? 0,
+                               isHighlighted: selection == c.key,
+                               isWindowKey: controlActiveState == .key)
+                        .tag(c.key)
+                        .contextMenu {
+                            Button("全部标为已读") { store.markAllRead(category: c.key) }
+                            Button("全部标为未读") { store.markAllUnread(category: c.key) }
+                        }
+                }
+            } header: {
+                Text("新闻").font(.system(size: 11.5))
+            }
+
+            Section {
+                ForEach(SportNav.items, id: \.key) { item in
+                    SidebarRow(symbol: item.symbol, title: item.title,
+                               count: 0,
+                               isHighlighted: selection == "sport:\(item.key)",
+                               isWindowKey: controlActiveState == .key)
+                        .tag("sport:\(item.key)")
+                }
+            } header: {
+                Text("体育").font(.system(size: 11.5))
+            }
+
+            Section {
+                if rss.feeds.isEmpty {
+                    Text("还没有订阅源")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 31)
+                        .padding(.vertical, 4)
+                } else {
+                    ForEach(rss.feeds) { feed in
+                        SidebarRow(symbol: "dot.radiowaves.left.and.right",
+                                   title: feed.title.isEmpty ? feed.url : feed.title,
+                                   count: store.unreadCount(sourceName: feed.title),
+                                   isHighlighted: selection == "rss:\(feed.id)",
+                                   isWindowKey: controlActiveState == .key)
+                            .tag("rss:\(feed.id)")
+                            .contextMenu {
+                                Button("在浏览器打开") {
+                                    if let url = URL(string: feed.url) { NSWorkspace.shared.open(url) }
+                                }
+                            }
+                    }
+                }
+            } header: {
+                Text("RSS").font(.system(size: 11.5))
+            }
+            .contextMenu {
+                Button("添加订阅源…") { showRSSSheet = true }
+            }
+        }
+        .listStyle(.sidebar)
+        .contentMargins(.top, 2, for: .scrollContent)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(.secondary)
+            TextField("搜索正文与标题", text: $store.searchText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .focused($searchFocused)
+            if !store.searchText.isEmpty {
+                Button {
+                    store.searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .modifier(GlassCapsule())
+    }
+}
+
+// MARK: - 玻璃胶囊底
+
+struct GlassCapsule: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .overlay(
+                    Capsule().strokeBorder(
+                        colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.07),
+                        lineWidth: 0.8
+                    )
+                )
+        } else {
+            content
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.quaternary, lineWidth: 0.8))
+        }
+    }
+}
+
+extension Notification.Name {
+    static let focusSidebarSearch = Notification.Name("focusSidebarSearch")
+}
+
+struct SidebarRow: View {
+    let symbol: String
+    let title: String
+    var count: Int = 0
+    var isHighlighted: Bool = false
+    var isWindowKey: Bool = true
+
+    private var iconColor: AnyShapeStyle {
+        if isHighlighted {
+            return isWindowKey ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.accentColor)
+        }
+        return AnyShapeStyle(Color.accentColor)
+    }
+
+    var body: some View {
+        Group {
+            if count > 0 {
+                rowLabel.badge(count)
+            } else {
+                rowLabel
+            }
+        }
+    }
+
+    private var rowLabel: some View {
+        HStack(spacing: 9) {
+            Image(systemName: symbol)
+                .font(.system(size: 15))
+                .foregroundStyle(iconColor)
+                .frame(width: 22)
+            Text(title)
+                .font(.system(size: 15))
+                .lineLimit(1)
+        }
+        .padding(.vertical, 7)
+        .contentShape(Rectangle())
+    }
+}
+
+struct BrandHeader: View {
+    private var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? Theme.appVersion
+        if let build = info?["CFBundleVersion"] as? String, !build.isEmpty {
+            return "\(short) (\(build))"
+        }
+        return short
+    }
+
+    var body: some View {
+        HStack(spacing: 11) {
+            BrandIcon(size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("市井")
+                    .font(.system(size: 19.5, weight: .semibold))
+                Text(versionText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.top, -5)
+        .padding(.bottom, 8)
+    }
+}
+
+// MARK: - 列表
+
+struct NewsListView: View {
+    @EnvironmentObject private var store: NewsStore
+    let items: [NewsItem]
+    @Binding var selection: String?
+    let categoryTitle: String
+    let showCategory: Bool
+
+    private var groups: [(String, [NewsItem])] {
+        let grouped = Dictionary(grouping: items) { item -> String in
+            guard let d = item.date else { return "更早" }
+            return DateParsing.dayHeader.string(from: d)
+        }
+        return grouped.sorted { a, b in
+            let da = a.value.first?.date ?? .distantPast
+            let db = b.value.first?.date ?? .distantPast
+            return da > db
+        }
+    }
+
+    var body: some View {
+        List(selection: $selection) {
+            ForEach(groups, id: \.0) { group in
+                Section(group.0) {
+                    ForEach(group.1) { item in
+                        NewsRow(item: item, showCategory: showCategory)
+                            .tag(item.id)
+                    }
+                }
+            }
+        }
+        .listStyle(.inset)
+        .navigationTitle(categoryTitle)
+        .navigationSubtitle("\(items.count) 条")
+        .overlay {
+            if items.isEmpty {
+                ContentUnavailableView {
+                    Label("暂无内容", systemImage: "newspaper")
+                } description: {
+                    Text(store.items.isEmpty
+                         ? "在侧边栏「RSS」标题上右键，选「添加订阅源…」。"
+                         : "这个栏目暂时没有匹配的条目。")
+                }
+            }
+        }
+    }
+}
+
+struct NewsRow: View {
+    let item: NewsItem
+    let showCategory: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(item.title)
+                .font(.system(size: 15, weight: .semibold))
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !item.summary.isEmpty {
+                Text(item.summary)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+
+            HStack(spacing: 5) {
+                if showCategory {
+                    Text(item.categoryTitle)
+                    Text("·").foregroundStyle(.quaternary)
+                }
+                if !item.sourceName.isEmpty {
+                    Text(item.sourceName).lineLimit(1)
+                    Text("·").foregroundStyle(.quaternary)
+                }
+                Text(timeText).monospacedDigit()
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 9)
+        .contentShape(Rectangle())
+    }
+
+    private var timeText: String {
+        guard let d = item.date else { return item.publishDate }
+        return DateParsing.timeLabel.string(from: d)
+    }
+}
+
+// MARK: - 详情
+
+struct DetailView: View {
+    let item: NewsItem?
+
+    var body: some View {
+        Group {
+            if let item {
+                ItemDetail(item: item)
+            } else {
+                ContentUnavailableView {
+                    Label("未选择内容", systemImage: "doc.text.magnifyingglass")
+                } description: {
+                    Text("在中间列表里点一条新闻查看全文。")
+                }
+            }
+        }
+    }
+}
+
+struct ItemDetail: View {
+    let item: NewsItem
+
+    private var blocks: [ContentBlock] { HTMLBlockParser.cachedBlocks(id: item.id, html: item.content) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                article
+                footer
+            }
+            .frame(maxWidth: 700, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .background(Color(nsColor: .textBackgroundColor))
+    }
+
+    // 头部：栏目、日期、标题、摘要、来源
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 6) {
+                Text(item.categoryTitle)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                Text("·").font(.caption).foregroundStyle(.quaternary)
+                if let d = item.date {
+                    Text(DateParsing.fullLabel.string(from: d))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+
+            Text(item.title)
+                .font(.system(size: 34, weight: .bold))
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+
+            if !item.summary.isEmpty {
+                Text(item.summary)
+                    .font(.system(size: 17))
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(7.5)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: 10) {
+                if let url = item.linkURL {
+                    Button {
+                        NSWorkspace.shared.open(url)
+                    } label: {
+                        Label("打开原文", systemImage: "arrow.up.right")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                if !item.sourceName.isEmpty {
+                    Text(item.sourceName)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 2)
+        }
+        .padding(.horizontal, 38)
+        .padding(.top, 30)
+        .padding(.bottom, 4)
+    }
+
+    // 正文：大节 → 小条目 → 段落，层级只靠字重与留白区分
+    private var article: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                BlockView(block: block)
+            }
+        }
+        .padding(.horizontal, 38)
+        .padding(.top, 0)
+        .padding(.bottom, 20)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Text("内容来自公开报道，条目内已标注媒体与日期。")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+            Spacer(minLength: 0)
+            if let url = item.linkURL {
+                Link("原文链接", destination: url)
+                    .font(.caption)
+            }
+        }
+        .padding(.horizontal, 38)
+        .padding(.bottom, 34)
+    }
+}
+
+struct BlockView: View {
+    let block: ContentBlock
+
+    /// 整段只有一个链接（如「App Store 国区，12月23日」）时，渲染成可点的下载/打开按钮
+    private var soleLink: (label: String, url: URL, isStore: Bool)? {
+        let links = block.runs.compactMap(\.link)
+        guard !links.isEmpty, Set(links).count == 1, let raw = links.first,
+              let url = URL(string: raw) else { return nil }
+        var label = block.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty, label.count <= 44 else { return nil }
+        let isStore = raw.contains("apps.apple.com")
+        if isStore { label = "在 App Store 打开" }
+        return (label, url, isStore)
+    }
+
+    private func rich(_ size: CGFloat, _ weight: Font.Weight) -> AttributedString {
+        RichText.make(block.runs, size: size, weight: weight, accent: Theme.accent)
+    }
+
+    var body: some View {
+        Group {
+            switch block.kind {
+            case .heading2:
+                VStack(alignment: .leading, spacing: 0) {
+                    Divider().padding(.top, 10)
+                    Text(rich(24, .bold))
+                        .padding(.top, 14)
+                        .padding(.bottom, 10)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+
+            case .heading3:
+                Text(rich(18.5, .semibold))
+                    .padding(.top, 22)
+                    .padding(.bottom, 6)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+
+            case .paragraph:
+                if let sole = soleLink {
+                    Button {
+                        NSWorkspace.shared.open(sole.url)
+                    } label: {
+                        Label(sole.label, systemImage: sole.isStore ? "arrow.down.circle" : "arrow.up.right")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .padding(.bottom, 12)
+                } else {
+                    Text(rich(17, .regular))
+                        .lineSpacing(8)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .padding(.bottom, 12)
+                }
+
+            case .bullet:
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("•")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.tertiary)
+                    if let sole = soleLink {
+                        Button {
+                            NSWorkspace.shared.open(sole.url)
+                        } label: {
+                            Label(sole.label, systemImage: sole.isStore ? "arrow.down.circle" : "arrow.up.right")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    } else {
+                        Text(rich(17, .regular))
+                            .lineSpacing(7.5)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - 同步源设置
+
+struct SyncSheet: View {
+    @EnvironmentObject private var store: NewsStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var urlText = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    TextField("同步源地址", text: $urlText,
+                              prompt: Text("https://example.com/news.json"))
+                } footer: {
+                    Text("填写一个可直接下载的 JSON 地址（新闻数组，或含 items / data / records 字段的对象）。保存后点工具栏的「同步」从该地址拉取并合并进本地库。")
+                }
+                Section {
+                    LabeledContent("本地库", value: "\(store.items.count) 条")
+                }
+            }
+            .formStyle(.grouped)
+
+            Divider()
+
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("保存并同步") {
+                    store.syncURL = urlText
+                    store.persistSyncURL()
+                    dismiss()
+                    store.syncFromURL()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(12)
+        }
+        .frame(width: 480, height: 300)
+        .onAppear { urlText = store.syncURL }
+    }
+}
+
+// MARK: - RSS 订阅源
+
+struct RSSSheet: View {
+    @EnvironmentObject private var store: NewsStore
+    @ObservedObject private var rss = RSSStore.shared
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var newURL = ""
+    @State private var isAdding = false
+    @FocusState private var urlFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("订阅源")
+                    .font(.headline)
+                if rss.feeds.isEmpty {
+                    Text("还没有订阅源，在下面粘贴一个 RSS / Atom 地址即可。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach(rss.feeds) { feed in
+                                feedRow(feed)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .frame(maxHeight: 190)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 18)
+
+            Divider()
+                .padding(.vertical, 14)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("添加订阅源")
+                    .font(.headline)
+                HStack(spacing: 8) {
+                    TextField("地址", text: $newURL,
+                              prompt: Text("https://example.com/feed.xml"))
+                        .textFieldStyle(.roundedBorder)
+                        .focused($urlFocused)
+                        .onSubmit { addFeed() }
+                        .disabled(isAdding)
+                    if isAdding { ProgressView().controlSize(.small) }
+                    Button("添加并抓取") { addFeed() }
+                        .disabled(newURL.trimmingCharacters(in: .whitespaces).isEmpty || isAdding)
+                }
+                Text("订阅源的内容只放在侧边栏「RSS」分组里，不会混进新闻栏目；按标题 + 发布时间去重。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 18)
+
+            Spacer(minLength: 12)
+
+            Divider()
+
+            HStack(spacing: 10) {
+                Button("刷新全部") {
+                    Task { await rss.refreshAll() }
+                }
+                .disabled(rss.feeds.isEmpty || rss.isRefreshing)
+                if rss.isRefreshing {
+                    ProgressView().controlSize(.small)
+                    Text("正在刷新…").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("完成") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+        }
+        .frame(width: 580, height: 480)
+        .onAppear {
+            DispatchQueue.main.async { urlFocused = true }
+        }
+    }
+
+    private func addFeed() {
+        guard !isAdding else { return }
+        let trimmed = newURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let input = newURL
+        Task {
+            isAdding = true
+            await rss.add(urlString: input)
+            isAdding = false
+            newURL = ""
+            urlFocused = true
+        }
+    }
+
+    private func feedRow(_ feed: RSSFeed) -> some View {
+        HStack(spacing: 10) {
+            Toggle("", isOn: Binding(
+                get: { feed.enabled },
+                set: { rss.setEnabled(feed, $0) }
+            ))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(feed.title.isEmpty ? feed.url : feed.title)
+                    .lineLimit(1)
+                Text(feed.url)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if !feed.lastError.isEmpty {
+                    Text(feed.lastError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            Button {
+                rss.remove(feed)
+            } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .help("移除这个订阅源")
+        }
+    }
+}
+
+// MARK: - App 图标（界面内小图标）
+
+struct BrandIcon: View {
+    var size: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var image: NSImage? {
+        let name = colorScheme == .dark ? "AppIconDark" : "AppIconLight"
+        if let url = Bundle.main.url(forResource: name, withExtension: "png"),
+           let img = NSImage(contentsOf: url) {
+            return img
+        }
+        return NSApp.applicationIconImage
+    }
+
+    var body: some View {
+        Image(nsImage: image ?? NSImage())
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous))
+    }
+}
