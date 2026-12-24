@@ -116,6 +116,14 @@ struct NewsItem: Codable, Identifiable, Hashable {
     /// 服务端条目的 id 会随重新发布/同步而变，已读状态改用这个键记录，升级 App、重新同步都不会丢。
     var stableKey: String { "\(category)|\(title)|\(publishDate)" }
 
+    /// 去重键：同一篇稿子即使发布时间字符串写法不同（ISO 的 …Z 与 …+08:00），只要落点是同一分钟就算同一条
+    var dedupeKey: String {
+        if let d = date {
+            return "\(category)|\(title)|\(Int(d.timeIntervalSince1970 / 60))"
+        }
+        return stableKey
+    }
+
     /// 排序权重：日期优先，其次字符串
     var sortKey: (Date, String) {
         (date ?? Date(timeIntervalSince1970: 0), publishDate)

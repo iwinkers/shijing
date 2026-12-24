@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.52"
+    static let appVersion = "1.53"
 }
 
 // MARK: - 根视图
@@ -420,9 +420,10 @@ struct NewsListView: View {
             guard let d = item.date else { return "更早" }
             return DateParsing.dayHeader.string(from: d)
         }
+        // 分组按「本组最新一条的时间」从新到旧，单条无日期时落到最后的「更早」
         return grouped.sorted { a, b in
-            let da = a.value.first?.date ?? .distantPast
-            let db = b.value.first?.date ?? .distantPast
+            let da = a.value.compactMap(\.date).max() ?? .distantPast
+            let db = b.value.compactMap(\.date).max() ?? .distantPast
             return da > db
         }
     }

@@ -147,16 +147,17 @@ final class NewsStore: ObservableObject {
 
     func load() {
         if let data = try? Data(contentsOf: dbURL), let list = decodeItems(data) {
-            items = sorted(list)
+            let unique = deduped(list)
+            items = sorted(unique)
             status = "本地库 \(items.count) 条"
-            if pruneExpired() > 0 { save() }
+            if unique.count != list.count || pruneExpired() > 0 { save() }
             return
         }
         // 首次启动：读取内置种子
         if let url = Bundle.main.url(forResource: "seed", withExtension: "json"),
            let data = try? Data(contentsOf: url),
            let list = decodeItems(data) {
-            items = sorted(list)
+            items = sorted(deduped(list))
             pruneExpired()
             status = "已载入内置内容 \(items.count) 条"
             save()
@@ -166,17 +167,32 @@ final class NewsStore: ObservableObject {
         }
     }
 
+    /// 严格按发布时间从新到旧；同一时刻再按栏目固定顺序、标题，保证每次打开顺序都一样
     private func sorted(_ list: [NewsItem]) -> [NewsItem] {
         list.sorted { a, b in
             let ka = a.sortKey, kb = b.sortKey
             if ka.0 != kb.0 { return ka.0 > kb.0 }
-            if ka.1 != kb.1 { return ka.1 > kb.1 }
-            // 同一批次内按栏目固定顺序（今日要闻 → … → iOS 限免），再按标题
             let ia = CategoryInfo.all.firstIndex { $0.key == a.category } ?? Int.max
             let ib = CategoryInfo.all.firstIndex { $0.key == b.category } ?? Int.max
             if ia != ib { return ia < ib }
-            return a.title < b.title
+            if a.title != b.title { return a.title < b.title }
+            return a.id < b.id
         }
+    }
+
+    /// 同一篇稿子只留内容更完整的那一条（老库里曾因 id 不同、时间字符串写法不同出现过重复）
+    private func deduped(_ list: [NewsItem]) -> [NewsItem] {
+        var map: [String: NewsItem] = [:]
+        map.reserveCapacity(list.count)
+        for it in list {
+            let k = it.dedupeKey
+            if let old = map[k] {
+                if Self.isRicher(it, than: old) { map[k] = it }
+            } else {
+                map[k] = it
+            }
+        }
+        return Array(map.values)
     }
 
     func save() {
@@ -267,7 +283,7 @@ final class NewsStore: ObservableObject {
         return added
     }
 
-    private static func key(_ it: NewsItem) -> String { it.stableKey }
+    private static func key(_ it: NewsItem) -> String { it.dedupeKey }
 
     // MARK: 云同步支撑（供 CloudSync 调用）
 
