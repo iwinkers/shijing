@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.44"
+    static let appVersion = "1.45"
 }
 
 // MARK: - 根视图
@@ -77,8 +77,7 @@ struct RootView: View {
             sidebar
         } detail: {
             SportPanelRepresentable(key: selectedSport ?? "")
-                .navigationTitle(listTitle)
-                .navigationSubtitle("")
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                 .navigationSplitViewColumnWidth(min: 360, ideal: 780, max: 1200)
         }
         .navigationSplitViewStyle(.balanced)
@@ -447,8 +446,9 @@ struct NewsListView: View {
             }
         }
         .listStyle(.inset)
-        .navigationTitle(categoryTitle)
-        .navigationSubtitle("\(items.count) 条")
+        .scrollContentBackground(.hidden)
+        .background(Color(nsColor: .textBackgroundColor))
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .overlay {
             if items.isEmpty {
                 ContentUnavailableView {

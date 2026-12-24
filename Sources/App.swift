@@ -5,6 +5,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        // 各栏目已不再在左上角显示栏目名与条数，标题栏只保留红绿灯，不显示窗口标题
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            for window in NSApp.windows where window.canBecomeMain {
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
+            }
+        }
         // 首次启动给一个合适大小并居中，之后尊重用户自己的窗口尺寸
         if !UserDefaults.standard.bool(forKey: "didSetInitialFrame") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
