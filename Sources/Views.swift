@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.41"
+    static let appVersion = "1.42"
 }
 
 // MARK: - 根视图
@@ -233,7 +233,6 @@ struct SidebarView: View {
                             .contextMenu {
                                 Button("全部标为已读") { store.markAllRead(source: feed.title) }
                                 Divider()
-                                Button("添加订阅源…") { showRSSSheet = true }
                                 Button("在浏览器打开") {
                                     if let url = URL(string: feed.url) { NSWorkspace.shared.open(url) }
                                 }
@@ -241,7 +240,14 @@ struct SidebarView: View {
                     }
                 }
             } header: {
-                Text("RSS").font(.system(size: 11.5))
+                HStack(spacing: 0) {
+                    Text("RSS").font(.system(size: 11.5))
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button("添加订阅源…") { showRSSSheet = true }
+                }
             }
         }
         .listStyle(.sidebar)
