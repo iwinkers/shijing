@@ -10,7 +10,12 @@ final class NewsStore: ObservableObject {
     @Published private(set) var items: [NewsItem] = [] {
         didSet { plainCache.removeAll(keepingCapacity: true) }
     }
-    @Published var syncURL: String = UserDefaults.standard.string(forKey: "syncURL") ?? ""
+    @Published var syncURL: String = UserDefaults.standard.string(forKey: "syncURL") ?? NewsStore.defaultSyncURL
+    /// 启动时与每隔 3 小时自动从 syncURL 拉取并合并（云数据源）
+    @Published var autoSyncEnabled: Bool = (UserDefaults.standard.object(forKey: "autoSyncEnabled") as? Bool) ?? true
+    /// 云数据源缺省地址：由每日新闻发布流程写入仓库的 JSON
+    static let defaultSyncURL = "https://raw.githubusercontent.com/iwinkers/shijing/main/data/news.json"
+    private var autoSyncTimer: Timer?
     @Published var status: String = ""
     @Published var isBusy: Bool = false
     /// 侧边栏搜索关键词（与应用搭一致：放在可观察对象上，搜索框直接双向绑定）
@@ -57,6 +62,33 @@ final class NewsStore: ObservableObject {
         }
         // 初始化结束（shared 已就绪）后再启动 iCloud 同步
         DispatchQueue.main.async { CloudSync.shared.start() }
+        startAutoSync()
+    }
+
+    // MARK: 云数据源自动同步
+
+    /// 启动 3 秒后拉一次，之后每 3 小时拉一次；只在新内容时合并，失败只改状态不弹窗
+    func startAutoSync() {
+        autoSyncTimer?.invalidate()
+        guard autoSyncEnabled else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.autoSyncEnabled else { return }
+            self.syncFromURL(silent: true)
+        }
+        let timer = Timer(timeInterval: 3 * 60 * 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.autoSyncEnabled else { return }
+                self.syncFromURL(silent: true)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        autoSyncTimer = timer
+    }
+
+    func setAutoSync(_ on: Bool) {
+        autoSyncEnabled = on
+        UserDefaults.standard.set(on, forKey: "autoSyncEnabled")
+        startAutoSync()
     }
 
     /// 收件箱：把 JSON 丢进 inbox 目录即自动并入本地库，导入后移到 已导入/
@@ -291,19 +323,25 @@ final class NewsStore: ObservableObject {
 
     // MARK: 同步
 
-    func syncFromURL() {
+    /// silent = true 时是后台自动同步：失败只更新状态行，不弹任何提示
+    func syncFromURL(silent: Bool = false) {
         let raw = syncURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: raw), !raw.isEmpty else {
-            status = "请先在「同步源」里填写数据地址"
+            if !silent { status = "请先在「同步源」里填写数据地址" }
             return
         }
-        isBusy = true
-        status = "正在同步…"
-        URLSession.shared.dataTask(with: url) { data, resp, err in
+        if !silent {
+            isBusy = true
+            status = "正在同步…"
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 25
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession.shared.dataTask(with: request) { data, resp, err in
             Task { @MainActor in
                 defer { self.isBusy = false }
                 if let err {
-                    self.status = "同步失败：\(err.localizedDescription)"
+                    self.status = silent ? "云数据源同步失败：\(err.localizedDescription)" : "同步失败：\(err.localizedDescription)"
                     return
                 }
                 guard let data, let list = self.decodeItems(data) else {
@@ -311,7 +349,9 @@ final class NewsStore: ObservableObject {
                     return
                 }
                 let added = self.merge(list)
-                self.status = "同步完成：新增 \(added) 条，共 \(self.items.count) 条"
+                self.status = added > 0
+                    ? "云数据源已更新：新增 \(added) 条，共 \(self.items.count) 条"
+                    : "云数据源已检查：暂无新内容，共 \(self.items.count) 条"
             }
         }.resume()
     }

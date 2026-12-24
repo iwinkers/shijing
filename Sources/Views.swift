@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.42"
+    static let appVersion = "1.43"
 }
 
 // MARK: - 根视图
@@ -719,6 +719,7 @@ struct SyncSheet: View {
     @ObservedObject private var cloud = CloudSync.shared
     @Environment(\.dismiss) private var dismiss
     @State private var urlText = ""
+    @State private var autoSync = NewsStore.shared.autoSyncEnabled
 
     var body: some View {
         VStack(spacing: 0) {
@@ -728,6 +729,15 @@ struct SyncSheet: View {
                               prompt: Text("https://example.com/news.json"))
                 } footer: {
                     Text("填写一个可直接下载的 JSON 地址（新闻数组，或含 items / data / records 字段的对象）。保存后点工具栏的「同步」从该地址拉取并合并进本地库。")
+                }
+                Section {
+                    Toggle("自动同步云数据源", isOn: $autoSync)
+                    LabeledContent("上次拉取", value: store.lastSync.map { DateParsing.fullLabel.string(from: $0) } ?? "还没拉过")
+                    LabeledContent("本地库", value: "\(store.items.count) 条")
+                } header: {
+                    Text("云数据源")
+                } footer: {
+                    Text("打开后，App 启动时会拉一次，之后每 3 小时拉一次，把网站当天发布的新闻合并进来；没网或地址失效只更新状态行，不打断阅读。")
                 }
                 Section {
                     Toggle("通过 iCloud 同步", isOn: Binding(
@@ -753,7 +763,6 @@ struct SyncSheet: View {
                 }
             }
             .formStyle(.grouped)
-
             Divider()
 
             HStack {
@@ -763,6 +772,7 @@ struct SyncSheet: View {
                 Button("保存并同步") {
                     store.syncURL = urlText
                     store.persistSyncURL()
+                    store.setAutoSync(autoSync)
                     dismiss()
                     store.syncFromURL()
                 }
