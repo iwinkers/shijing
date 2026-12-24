@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.33"
+    static let appVersion = "1.34"
 }
 
 // MARK: - 根视图
@@ -368,6 +368,14 @@ struct SidebarRow: View {
 }
 
 struct BrandHeader: View {
+    @ObservedObject private var cloud = CloudSync.shared
+
+    /// 品牌区右侧的 iCloud 状态图标：正常用实心云，关闭/异常用斜线云
+    private var cloudSymbol: String {
+        guard cloud.enabled, cloud.folderURL != nil else { return "icloud.slash" }
+        return cloud.healthy ? "icloud" : "icloud.slash"
+    }
+
     private var versionText: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? Theme.appVersion
@@ -389,6 +397,19 @@ struct BrandHeader: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            Button {
+                cloud.syncNow()
+            } label: {
+                Image(systemName: cloudSymbol)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!cloud.enabled || cloud.folderURL == nil)
+            .help(cloud.statusLine)
+            .accessibilityLabel(cloud.statusLine)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
