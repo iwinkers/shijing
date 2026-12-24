@@ -177,7 +177,8 @@ final class DataStore {
         do {
             let root = try JSONDecoder().decode([String: JSONValue].self, from: data)
             matches = decode([Match].self, root["RAW_DATA"]) ?? []
-            news = decode([News].self, root["NEWS"]) ?? []
+            // 体育消息只留最近两个月：12 月时删掉 10 月及更早，1 月时删掉 11 月及更早
+            news = (decode([News].self, root["NEWS"]) ?? []).filter { Self.inRetention($0.date) }
             ppEvents = decode([PpEvent].self, root["PP_CAL"]) ?? []
             ranks = decode([Rank].self, root["RANKS"]) ?? []
             squads = decode([String: Squad].self, root["SQUADS"]) ?? [:]
@@ -194,6 +195,28 @@ final class DataStore {
         } catch {
             NSLog("✗ 解码 data.json 失败：\(error)")
         }
+    }
+
+    /// 保留截止日：上个月 1 日 0 点。早于它的体育消息不再显示（12 月删 10 月，1 月删 11 月）
+    private static var retentionCutoff: Date {
+        let cal = Calendar.current
+        let now = Date()
+        let startOfMonth = cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? now
+        return cal.date(byAdding: .month, value: -1, to: startOfMonth) ?? startOfMonth
+    }
+
+    private static let newsDateParser: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    /// 消息是否还在保留期内；没有日期的消息一律保留
+    static func inRetention(_ dateString: String?) -> Bool {
+        guard let s = dateString, !s.isEmpty else { return true }
+        guard let d = newsDateParser.date(from: String(s.prefix(10))) else { return true }
+        return d >= retentionCutoff
     }
 
     private func decode<T: Decodable>(_ type: T.Type, _ v: JSONValue?) -> T? {
