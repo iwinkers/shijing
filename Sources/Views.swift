@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.35"
+    static let appVersion = "1.36"
 }
 
 // MARK: - 根视图
@@ -159,7 +159,6 @@ struct SidebarView: View {
     @FocusState private var searchFocused: Bool
 
     @ObservedObject private var rss = RSSStore.shared
-    @ObservedObject private var cloud = CloudSync.shared
     @State private var showRSSSheet = false
 
     private var counts: [String: Int] { store.unreadCounts }
@@ -171,7 +170,6 @@ struct SidebarView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
             sidebarList
-            cloudFooter
         }
         .sheet(isPresented: $showRSSSheet) {
             RSSSheet()
@@ -245,32 +243,6 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .contentMargins(.top, 2, for: .scrollContent)
-    }
-
-    /// 底部一行 iCloud 同步状态，点按立即合并一次
-    private var cloudFooter: some View {
-        VStack(spacing: 0) {
-            Divider()
-            Button {
-                cloud.syncNow()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: cloud.enabled ? "icloud" : "icloud.slash")
-                        .font(.system(size: 11))
-                    Text(cloud.statusLine)
-                        .font(.system(size: 11))
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 15)
-                .padding(.vertical, 7)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!cloud.enabled)
-            .help(cloud.enabled ? "点按立即与 iCloud 同步一次" : "iCloud 同步已关闭")
-        }
     }
 
     private var searchField: some View {
