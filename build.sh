@@ -21,7 +21,7 @@ CAROUT="build/caricon"
 rm -rf "${CAROUT}" && mkdir -p "${CAROUT}"
 "$DEV/usr/bin/actool" "$(pwd)/AppIcon.icon" --compile "$(pwd)/${CAROUT}" \
   --output-format human-readable-text --notices --warnings --errors \
-  --output-partial-info-plist "${CAROUT}/p.plist" \
+  --output-partial-info-plist "$(pwd)/${CAROUT}/p.plist" \
   --app-icon AppIcon --include-all-app-icons \
   --enable-on-demand-resources NO --development-region zh \
   --target-device mac --minimum-deployment-target 26.0 --platform macosx

@@ -1,12 +1,19 @@
 import AppKit
 
 // MARK: - 新闻面板
+//
+// 最新消息有 160+ 条，一次性把卡片全建出来会让切换栏目/滚动都很卡：
+// 先铺一屏左右（batch 条），滚动到接近底部再补下一批。
 
-final class NewsPanel: NSView {
+final class NewsPanel: NSView, GrowableSportPanel {
     private let onOpen: (News) -> Void
     private var filter = "全部"
     private let list = NSStackView()
     private let cats = ["全部", "男足", "男篮", "女足", "女篮", "U系列", "乒乓球", "海外球员"]
+    private var allItems: [News] = []
+    private var rendered = 0
+    /// 每批条数逐步放大：开头小批量保证切换秒开，越往下布局代价越高、越不该频繁补
+    private var batch = 18
 
     init(onOpen: @escaping (News) -> Void) {
         self.onOpen = onOpen
@@ -41,6 +48,7 @@ final class NewsPanel: NSView {
     @objc private func chipChanged(_ seg: NSSegmentedControl) {
         filter = cats[seg.selectedSegment]
         render()
+        notifyHost()
     }
 
     private func filtered() -> [News] {
@@ -53,15 +61,34 @@ final class NewsPanel: NSView {
 
     private func render() {
         list.removeAllArrangedSubviews()
-        let items = filtered()
-        guard let first = items.first else {
+        allItems = filtered()
+        rendered = 0
+        guard !allItems.isEmpty else {
             list.addArrangedSubview(UI.label(text: "该分类暂无最新消息", color: .secondaryLabelColor))
             return
         }
-        list.addFullWidth(NewsCardView(news: first, hero: true) { self.onOpen(first) })
-        items.dropFirst().forEach { n in
-            list.addFullWidth(NewsCardView(news: n, hero: false) { self.onOpen(n) })
+        appendBatch()
+    }
+
+    private func appendBatch() {
+        let end = min(rendered + batch, allItems.count)
+        batch = min(batch + 10, 48)
+        while rendered < end {
+            let n = allItems[rendered]
+            list.addFullWidth(NewsCardView(news: n, hero: rendered == 0) { self.onOpen(n) })
+            rendered += 1
         }
+    }
+
+    /// 滚动到接近底部时补一批
+    func growIfNeeded() -> Bool {
+        guard rendered < allItems.count else { return false }
+        appendBatch()
+        return true
+    }
+
+    private func notifyHost() {
+        (enclosingScrollView?.superview as? SportPanelHost)?.panelContentChanged()
     }
 }
 

@@ -15,6 +15,12 @@ enum SportNav {
     ]
 }
 
+/// 内容较长、按需分批铺卡的面板（如最新消息 160+ 条）
+protocol GrowableSportPanel: AnyObject {
+    /// 补下一批内容；返回是否真的有新增（有则需要重算高度）
+    func growIfNeeded() -> Bool
+}
+
 /// 嵌入市井中间栏的体育面板宿主：自带滚动区，按 key 切换对应赛程面板。
 final class SportPanelHost: NSView {
     private var scroll: NSScrollView!
@@ -51,6 +57,12 @@ final class SportPanelHost: NSView {
         NotificationCenter.default.addObserver(self, selector: #selector(clipResized),
                                                name: NSView.frameDidChangeNotification,
                                                object: scroll.contentView)
+
+        // 滚到底部附近时给长列表补下一批
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
+                                               name: NSView.boundsDidChangeNotification,
+                                               object: scroll.contentView)
     }
 
     override func layout() {
@@ -70,11 +82,32 @@ final class SportPanelHost: NSView {
         container?.relayout(width: scroll.contentSize.width)
     }
 
+    /// 面板内部换了内容（切分类、换名单）后重算高度
+    func panelContentChanged() {
+        container?.relayout(width: scroll.contentSize.width)
+    }
+
+    @objc private func scrolled() {
+        guard let panel = currentPanel as? GrowableSportPanel else { return }
+        let clip = scroll.contentView.bounds
+        // 内容还没高过可视区（也就没有可滚的余地）时不补，避免刚切进来连补好几批
+        let viewport = scroll.contentView.bounds.height
+        guard container.bounds.height > viewport + 1 else { return }
+        // 离底部 900pt 以内就补一批，避免滚到底才开始加载
+        guard clip.maxY > container.bounds.height - 900 else { return }
+        if panel.growIfNeeded() {
+            container.relayout(width: scroll.contentSize.width)
+        }
+    }
+
     func show(key: String) {
         currentPanel?.removeFromSuperview()
         let panel = makePanel(for: key)
         currentPanel = panel
         container.setPanel(panel)
+        // 切过来时滚动条复位，避免沿用上一个栏目的偏移
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     private func makePanel(for key: String) -> NSView {
