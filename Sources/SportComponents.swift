@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 /// 异步加载网络图：可见才下载（列表里卡片成百上千，一次全发请求会拖死主线程），
 /// 下载后按显示尺寸缩图再交给 NSImageView，滚动时不必再解大图。
@@ -185,6 +186,16 @@ final class GlassChipsBar: NSView {
     private var chipWidths: [NSLayoutConstraint] = []
     private let chipHeight: CGFloat = 26
     private let inset: CGFloat = 3
+    private let pillRadius: CGFloat = 11
+
+    /// 跟着选中项滑动的液态玻璃药丸（对应 iOS 26 Apple Music 底部那种选中高亮）
+    private let pillLayer = CALayer()
+    private let pillBody = CALayer()
+    private let pillSheen = CAGradientLayer()
+    /// 下一次布局要不要做滑动动画（程序内改选中时也用）
+    private var animatePill = false
+    private var pillReady = false
+    private weak var padView: NSView?
 
     init(titles: [String], selected: Int = 0) {
         self.titles = titles
@@ -229,6 +240,10 @@ final class GlassChipsBar: NSView {
         let pad = NSView()
         pad.translatesAutoresizingMaskIntoConstraints = false
         pad.addSubview(row)
+        pad.wantsLayer = true
+        padView = pad
+        configurePill()
+        pad.layer?.insertSublayer(pillLayer, at: 0)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: pad.leadingAnchor, constant: inset),
             row.trailingAnchor.constraint(equalTo: pad.trailingAnchor, constant: -inset),
@@ -294,24 +309,119 @@ final class GlassChipsBar: NSView {
     @objc private func tap(_ sender: NSButton) {
         guard sender.tag != selected else { return }
         selected = sender.tag
+        animatePill = pillReady
         applySelection()
+        needsLayout = true
+        layoutSubtreeIfNeeded()
         onSelect?(selected)
     }
 
     func select(_ index: Int) {
-        guard index >= 0, index < titles.count else { return }
+        guard index >= 0, index < titles.count, index != selected else { return }
         selected = index
+        animatePill = pillReady
         applySelection()
+        needsLayout = true
+    }
+
+    // MARK: - 液态玻璃药丸
+
+    private func configurePill() {
+        pillLayer.masksToBounds = false
+        pillLayer.cornerRadius = pillRadius
+        pillLayer.backgroundColor = NSColor.clear.cgColor
+        // 微微的投影，让药丸像一片浮在玻璃上的薄片
+        pillLayer.shadowColor = NSColor.black.cgColor
+        pillLayer.shadowOpacity = 0.20
+        pillLayer.shadowRadius = 4
+        pillLayer.shadowOffset = CGSize(width: 0, height: -1)
+        pillLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        pillLayer.bounds = CGRect(x: 0, y: 0, width: 1, height: 1)
+        pillLayer.opacity = 0
+
+        // 玻璃本体：半透明白 + 竖向高光渐变，圆角裁切
+        pillBody.cornerRadius = pillRadius
+        pillBody.masksToBounds = true
+        pillBody.borderWidth = 1
+        pillBody.backgroundColor = NSColor.white.withAlphaComponent(0.24).cgColor
+        pillBody.borderColor = NSColor.white.withAlphaComponent(0.45).cgColor
+        pillBody.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        pillLayer.addSublayer(pillBody)
+
+        pillSheen.colors = [
+            NSColor.white.withAlphaComponent(0.34).cgColor,
+            NSColor.white.withAlphaComponent(0.10).cgColor,
+            NSColor.white.withAlphaComponent(0.0).cgColor,
+        ]
+        pillSheen.locations = [0, 0.55, 1]
+        pillSheen.startPoint = CGPoint(x: 0.5, y: 1.0)
+        pillSheen.endPoint = CGPoint(x: 0.5, y: 0.0)
+        pillSheen.cornerRadius = pillRadius
+        pillSheen.masksToBounds = true
+        pillSheen.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        pillBody.addSublayer(pillSheen)
+    }
+
+    override func layout() {
+        super.layout()
+        layoutPill(animated: animatePill)
+        animatePill = false
+    }
+
+    private func layoutPill(animated: Bool) {
+        guard selected >= 0, selected < chips.count, let pad = padView else { return }
+        let chip = chips[selected]
+        // 药丸是纯图层，坐标直接取 pad 坐标系（与视图坐标一致）
+        var target = chip.convert(chip.bounds, to: pad)
+        guard target.width > 1, target.height > 1 else { return }
+        target = target.insetBy(dx: 1, dy: 1)
+        let newPos = CGPoint(x: target.midX, y: target.midY)
+        let newBounds = CGRect(origin: .zero, size: target.size)
+        let oldPos = pillLayer.position
+        let oldBounds = pillLayer.bounds
+
+        pillLayer.removeAllAnimations()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        pillLayer.position = newPos
+        pillLayer.bounds = newBounds
+        pillBody.frame = newBounds
+        pillSheen.frame = newBounds
+        pillLayer.opacity = 1
+        CATransaction.commit()
+
+        guard animated, pillReady, oldBounds.width > 1 else {
+            pillReady = true
+            return
+        }
+        // 位置与宽度一起用弹簧跟过去：走的过程自然「拉长—回弹」
+        let springPos = CASpringAnimation(keyPath: "position")
+        springPos.fromValue = NSValue(point: oldPos)
+        springPos.toValue = NSValue(point: newPos)
+        springPos.mass = 1
+        springPos.stiffness = 340
+        springPos.damping = 26
+        springPos.duration = springPos.settlingDuration
+        pillLayer.add(springPos, forKey: "pill.position")
+
+        let springSize = CASpringAnimation(keyPath: "bounds")
+        springSize.fromValue = NSValue(rect: oldBounds)
+        springSize.toValue = NSValue(rect: newBounds)
+        springSize.mass = 1
+        springSize.stiffness = 340
+        springSize.damping = 26
+        springSize.duration = springSize.settlingDuration
+        pillLayer.add(springSize, forKey: "pill.bounds")
+        pillReady = true
     }
 
     private func applySelection() {
         for (i, b) in chips.enumerated() {
             let on = i == selected
-            b.layer?.backgroundColor = on
-                ? NSColor.white.withAlphaComponent(0.26).cgColor
-                : NSColor.clear.cgColor
-            b.layer?.borderWidth = on ? 1 : 0
-            b.layer?.borderColor = NSColor.white.withAlphaComponent(0.28).cgColor
+            // 选中底交给会滑动的玻璃药丸，按钮自己不再涂色块
+            b.layer?.backgroundColor = NSColor.clear.cgColor
+            b.layer?.borderWidth = 0
+            b.layer?.borderColor = NSColor.clear.cgColor
             let f = NSFont.systemFont(ofSize: 12.5, weight: on ? .semibold : .medium)
             if i < chipWidths.count {
                 let w = (titles[i] as NSString).size(withAttributes: [.font: f]).width
@@ -320,7 +430,7 @@ final class GlassChipsBar: NSView {
             b.attributedTitle = NSAttributedString(
                 string: titles[i],
                 attributes: [
-                    .foregroundColor: on ? NSColor.labelColor : NSColor.labelColor.withAlphaComponent(0.82),
+                    .foregroundColor: on ? NSColor.labelColor : NSColor.labelColor.withAlphaComponent(0.78),
                     .font: f,
                 ]
             )
@@ -330,6 +440,10 @@ final class GlassChipsBar: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        pillBody.backgroundColor = NSColor.white.withAlphaComponent(dark ? 0.24 : 0.60).cgColor
+        pillBody.borderColor = NSColor.white.withAlphaComponent(dark ? 0.45 : 0.95).cgColor
+        pillLayer.shadowOpacity = dark ? 0.20 : 0.10
         applySelection()
     }
 }
