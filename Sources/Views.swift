@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.57"
+    static let appVersion = "1.58"
 }
 
 // MARK: - 根视图
@@ -320,7 +320,10 @@ struct SidebarView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
+                .focusable(false)
             }
+            // 版本号放进搜索框右端：不再单独占一行，也不会在启动时被系统画上焦点框
+            VersionLabel()
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
@@ -407,34 +410,11 @@ struct BrandHeader: View {
         return cloud.healthy ? "icloud" : "icloud.slash"
     }
 
-    private var versionText: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String ?? Theme.appVersion
-        if let build = info?["CFBundleVersion"] as? String, !build.isEmpty {
-            return "\(short) (\(build))"
-        }
-        return short
-    }
-
     var body: some View {
         HStack(spacing: 11) {
             BrandIcon(size: 40)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("市井")
-                    .font(.system(size: 19.5, weight: .semibold))
-                Button {
-                    UpdateChecker.check()
-                } label: {
-                    Text(versionText)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("点击检查更新")
-                .accessibilityLabel("当前版本 \(versionText)，点击检查更新")
-            }
+            Text("市井")
+                .font(.system(size: 19.5, weight: .semibold))
             Spacer(minLength: 0)
             Button {
                 cloud.syncNow()
@@ -446,6 +426,7 @@ struct BrandHeader: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .focusable(false)
             .disabled(!cloud.enabled || cloud.folderURL == nil)
             .help(cloud.statusLine)
             .accessibilityLabel(cloud.statusLine)
@@ -454,6 +435,35 @@ struct BrandHeader: View {
         .padding(.horizontal, 14)
         .padding(.top, -5)
         .padding(.bottom, 8)
+    }
+}
+
+/// 搜索框右端的版本号：点一下检查更新。用 focusable(false) 去掉启动时的蓝色焦点框。
+struct VersionLabel: View {
+    private var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? Theme.appVersion
+        if let build = info?["CFBundleVersion"] as? String, !build.isEmpty {
+            return "\(short) (\(build))"
+        }
+        return short
+    }
+
+    var body: some View {
+        Button {
+            UpdateChecker.check()
+        } label: {
+            Text(versionText)
+                .font(.system(size: 11.5))
+                .monospacedDigit()
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .help("点击检查更新")
+        .accessibilityLabel("当前版本 \(versionText)，点击检查更新")
     }
 }
 

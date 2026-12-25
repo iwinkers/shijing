@@ -8,6 +8,8 @@ enum SportStyle {
     static let meta = NSFont.systemFont(ofSize: 12)
     static let section = NSFont.systemFont(ofSize: 12, weight: .semibold)
     static let inset: CGFloat = 2
+    /// 最新消息每行的固定宽度：宽窗口下不再一路铺到栏尾，窄窗口自动收窄
+    static let newsWidth: CGFloat = 640
     static let rowSpacing: CGFloat = 4
 }
 
