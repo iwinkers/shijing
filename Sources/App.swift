@@ -2,8 +2,6 @@ import SwiftUI
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private static let frameAutosaveName = "MainWindow"
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -28,15 +26,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                object: nil, queue: .main) { note in
             guard let w = note.object as? NSWindow,
                   Self.mainWindows().first === w else { return }
-            w.saveFrame(usingName: Self.frameAutosaveName)
+            Self.saveMainWindowFrame()
         }
         // 记住上次关闭时的窗口大小与位置
-        for delay in [0.02, 0.3, 0.9] {
+        for delay in [0.05, 0.3, 0.7, 1.2] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.attachFrameAutosave() }
         }
         // 首次启动且从未有记录时，给一个合适大小并居中；之后一律沿用用户自己的窗口尺寸
         if !UserDefaults.standard.bool(forKey: "didSetInitialFrame"),
-           UserDefaults.standard.string(forKey: "NSWindow Frame \(Self.frameAutosaveName)") == nil {
+           Self.savedFrameRect() == nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 guard let window = NSApp.windows.first(where: { $0.isVisible }) else { return }
                 let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
@@ -52,30 +50,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// 给 SwiftUI 建出来的主窗口挂上系统原生的 frame 自动保存/恢复
+    static let frameKey = "mainWindowFrame"
+
+    /// 给 SwiftUI 建出来的主窗口恢复上次关闭时的尺寸与位置
     static func attachFrameAutosave() {
         for window in mainWindows() {
-            if window.frameAutosaveName != frameAutosaveName {
-                let restored = window.setFrameUsingName(frameAutosaveName)
-                window.setFrameAutosaveName(frameAutosaveName)
-                // 记录不在屏上（外接屏拔掉）或比最小尺寸还小时，丢弃记录，让 SwiftUI 走默认尺寸
-                let minSize = window.contentMinSize
-                if restored,
-                   window.frame.width < minSize.width || window.frame.height < minSize.height
-                   || !frameIsOnScreen(window.frame) {
-                    window.setContentSize(minSize)
-                    window.center()
-                }
+            if let r = savedFrameRect(),
+               r.width >= window.minSize.width, r.height >= window.minSize.height,
+               frameIsOnScreen(r) {
+                window.setFrame(r, display: true)
             }
-            window.isRestorable = true
+            window.isRestorable = false // 关掉 SwiftUI 自带的窗口状态恢复，尺寸只认我们自己这份记录
         }
     }
 
-    /// 关闭窗口 / 退出前主动落盘一次，保证下次启动恢复到这个尺寸
+    /// 读回上次保存的窗口 frame
+    static func savedFrameRect() -> NSRect? {
+        guard let s = UserDefaults.standard.string(forKey: frameKey) else { return nil }
+        let r = NSRectFromString(s)
+        return (r.width > 200 && r.height > 200) ? r : nil
+    }
+
+    /// 关闭窗口 / 退出时主动落盘（saveFrame(usingName:) 退出时来不及写盘，直接写 UserDefaults 并同步）
     static func saveMainWindowFrame() {
-        for window in mainWindows() {
-            window.saveFrame(usingName: frameAutosaveName)
-        }
+        guard let w = mainWindows().first else { return }
+        UserDefaults.standard.set(NSStringFromRect(w.frame), forKey: frameKey)
+        UserDefaults.standard.synchronize()
     }
 
     /// 找出真正的主窗口（排除设置、关于等辅助窗口，按面积取最大的一个）

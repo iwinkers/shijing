@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.59"
+    static let appVersion = "1.59.1"
 }
 
 // MARK: - 根视图
@@ -507,7 +507,7 @@ struct NewsListView: View {
             ForEach(groups, id: \.0) { group in
                 Section(group.0) {
                     ForEach(group.1) { item in
-                        NewsRow(item: item, showCategory: showCategory)
+                        NewsRow(item: item, showCategory: showCategory, isSelected: selection == item.id)
                             .tag(item.id)
                             .contextMenu {
                                 if store.isRead(item.stableKey) {
@@ -544,11 +544,30 @@ struct NewsListView: View {
 struct NewsRow: View {
     let item: NewsItem
     let showCategory: Bool
+    /// 选中行会被系统画成高亮底，文字必须明确给白，否则会跟底色混成一片蓝
+    var isSelected: Bool = false
+
+    private var titleStyle: AnyShapeStyle {
+        isSelected ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary)
+    }
+
+    private var summaryStyle: AnyShapeStyle {
+        isSelected ? AnyShapeStyle(Color.white.opacity(0.86)) : AnyShapeStyle(.secondary)
+    }
+
+    private var metaStyle: AnyShapeStyle {
+        isSelected ? AnyShapeStyle(Color.white.opacity(0.72)) : AnyShapeStyle(.tertiary)
+    }
+
+    private var dotStyle: AnyShapeStyle {
+        isSelected ? AnyShapeStyle(Color.white.opacity(0.45)) : AnyShapeStyle(.quaternary)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(item.title)
                 .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(titleStyle)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -556,7 +575,7 @@ struct NewsRow: View {
             if !item.summary.isEmpty {
                 Text(item.summary)
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(summaryStyle)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
@@ -564,17 +583,17 @@ struct NewsRow: View {
             HStack(spacing: 5) {
                 if showCategory {
                     Text(item.categoryTitle)
-                    Text("·").foregroundStyle(.quaternary)
+                    Text("·").foregroundStyle(dotStyle)
                 }
                 if !item.sourceName.isEmpty {
                     Text(item.sourceName).lineLimit(1)
-                    Text("·").foregroundStyle(.quaternary)
+                    Text("·").foregroundStyle(dotStyle)
                 }
                 Text(timeText).monospacedDigit()
                 Spacer(minLength: 0)
             }
             .font(.system(size: 12))
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(metaStyle)
         }
         .padding(.vertical, 9)
         .contentShape(Rectangle())
