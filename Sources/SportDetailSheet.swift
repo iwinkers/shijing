@@ -83,13 +83,13 @@ final class DetailSheetController: NSWindowController {
         row.distribution = .fillEqually
         row.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(row)
-        let left = sideView(team: DataStore.shared.cnFlag + (m.team ?? ""), sub: (DataStore.shared.catLabel[m.cat ?? ""] ?? "") + " · " + (m.title ?? ""))
+        let left = sideView(team: DataStore.shared.flagged(m.team), sub: (DataStore.shared.catLabel[m.cat ?? ""] ?? "") + " · " + (m.title ?? ""))
         let mid = NSStackView()
         mid.orientation = .vertical
         mid.alignment = .centerX
         mid.addArrangedSubview(UI.label(text: midScore, font: .systemFont(ofSize: 20, weight: .bold), alignment: .center))
         mid.addArrangedSubview(UI.label(text: midLabel, font: .systemFont(ofSize: 12), color: .secondaryLabelColor, alignment: .center))
-        let right = sideView(team: (m.opp ?? ""), sub: UI.dateLabel(m.date), align: .right)
+        let right = sideView(team: DataStore.shared.flagged(m.opp), sub: UI.dateLabel(m.date), align: .right)
         row.addArrangedSubview(left); row.addArrangedSubview(mid); row.addArrangedSubview(right)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),

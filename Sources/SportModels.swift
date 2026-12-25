@@ -160,6 +160,8 @@ final class DataStore {
     private(set) var boxPM: [String: BoxPM] = [:]
     private(set) var ppRankAsof: String = ""
     private(set) var cnFlag: String = "🇨🇳"
+    private(set) var flagCodes: [String: String] = [:]
+    private(set) var flagAlias: [String: String] = [:]
     private(set) var yangPhoto: String = ""
     private(set) var resLabel: [String: String] = [:]
     private(set) var catLabel: [String: String] = [:]
@@ -189,12 +191,66 @@ final class DataStore {
             ppGroups = decode([String: PpGroup].self, root["PP_GROUPS"]) ?? [:]
             ppRankAsof = str(root["PP_RANK_ASOF"]) ?? ""
             cnFlag = str(root["CN_FLAG"]) ?? "🇨🇳"
+            flagCodes = decode([String: String].self, root["FLAGS"]) ?? [:]
+            flagAlias = decode([String: String].self, root["FLAG_ALIAS"]) ?? [:]
             yangPhoto = str(root["YANG_PHOTO"]) ?? ""
             resLabel = decode([String: String].self, root["RES"]) ?? [:]
             catLabel = decode([String: String].self, root["CAT"]) ?? [:]
         } catch {
             NSLog("✗ 解码 data.json 失败：\(error)")
         }
+    }
+
+    // MARK: - 国旗
+
+    /// 两位国家代码 → 国旗 emoji
+    static func flagEmoji(_ code: String) -> String {
+        let lower = code.lowercased()
+        guard lower.count == 2 else { return "" }
+        var scalars = String.UnicodeScalarView()
+        for ch in lower.unicodeScalars {
+            guard let base = UnicodeScalar(0x1F1E6), ch.value >= 97, ch.value <= 122 else { return "" }
+            scalars.append(UnicodeScalar(base.value + ch.value - 97)!)
+        }
+        return String(scalars)
+    }
+
+    /// 队名 → 国旗；未收录（俱乐部、待定组合等）返回空
+    private func flagForOne(_ raw: String) -> String {
+        var n = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let r = n.range(of: "（") { n = String(n[..<r.lowerBound]) }
+        n = n.replacingOccurrences(of: " ", with: "")
+        // 去掉年龄段/性别后缀：中国台北U15、日本U17女足、澳大利亚U16
+        var changed = true
+        while changed {
+            changed = false
+            for suf in ["女足", "男足", "女篮", "男篮", "女排", "男排", "女子", "男子", "女队", "男队",
+                        "U23", "U21", "U20", "U19", "U17", "U16", "U15", "U14"] where n.hasSuffix(suf) && n.count > suf.count {
+                n = String(n.dropLast(suf.count))
+                changed = true
+            }
+        }
+        // 中国台北：不挂旗，保持中性
+        if n.hasPrefix("中国台北") || n.hasPrefix("中华台北") { return "" }
+        var code = flagCodes[n] ?? flagAlias[n]
+        // 「中国男篮」「中国U20男足」这类队名去掉项目后缀后落到「中国」
+        if code == nil, n.hasPrefix("中国"), n.count > 2 { code = flagCodes["中国"] }
+        guard let code else { return "" }
+        return Self.flagEmoji(code)
+    }
+
+    /// 队名带国旗：复合对手（南非/委内瑞拉）逐段挂旗
+    func flagged(_ name: String?) -> String {
+        guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return name ?? "" }
+        if name.contains("/") {
+            return name.split(separator: "/", omittingEmptySubsequences: false)
+                .map { part -> String in
+                    let s = String(part)
+                    return flagForOne(s) + s
+                }
+                .joined(separator: "/")
+        }
+        return flagForOne(name) + name
     }
 
     /// 保留截止日：上个月 1 日 0 点。早于它的体育消息不再显示（12 月删 10 月，1 月删 11 月）

@@ -36,7 +36,7 @@ enum SportCal {
                 .replacingOccurrences(of: ";", with: "\\;")
                 .replacingOccurrences(of: ",", with: "\\,")
         }
-        let summary = esc((m.title.map { $0 + "：" } ?? "") + DataStore.shared.cnFlag + (m.team ?? "") + " vs " + (m.opp ?? ""))
+        let summary = esc((m.title.map { $0 + "：" } ?? "") + DataStore.shared.flagged(m.team) + " vs " + DataStore.shared.flagged(m.opp))
         let ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Doubao//ChinaTeams//ZH", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
                    "BEGIN:VEVENT", "UID:match-\(date)-\(m.opp ?? "")-\(Int.random(in: 100000...999999))@doubao.app",
                    "DTSTAMP:\(iso(Date()))", "DTSTART:\(iso(start))", "DTEND:\(iso(end))",
@@ -135,7 +135,7 @@ final class ScheduleCardView: NSView {
 
         let side = (match.team ?? "").isEmpty
             ? ""
-            : "\(DataStore.shared.cnFlag)\(match.team ?? "")  vs  \(match.opp ?? "")"
+            : "\(DataStore.shared.flagged(match.team))  vs  \(DataStore.shared.flagged(match.opp))"
         let titleLabel = UI.label(text: side.isEmpty ? (match.opp ?? "") : side,
                                   font: .systemFont(ofSize: 15, weight: .semibold), lines: 2)
         let venueLabel = UI.label(text: match.venue, font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, lines: 2)
@@ -279,7 +279,7 @@ final class PpCardView: SportRowView {
 
 final class RankCardView: SportRowView {
     init(rank: Rank) {
-        let title = "\(DataStore.shared.cnFlag)\(rank.team ?? "") · 世界第 \(rank.rank ?? 0) 位"
+        let title = "\(DataStore.shared.flagged(rank.team)) · 世界第 \(rank.rank ?? 0) 位"
         let summary = SportText.clip(rank.note ?? "", 150)
         let sport: String? = rank.sport == "football" ? "足球" : (rank.sport == "basketball" ? "篮球" : nil)
         let meta = SportText.join(rank.org, sport, rank.upd.map { "更新 \($0)" })
