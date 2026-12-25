@@ -71,36 +71,55 @@ enum UpdateChecker {
         }
     }
 
-    /// 拉线上最新版本号。api.github.com 匿名访问常被限流/拦成 403（NSURLErrorBadServerResponse），
-    /// 所以按「API → raw 主源 → ghproxy 镜像 → jsDelivr」依次降级，任一成功即返回。
+    /// 拉线上最新版本号。四个源并行取，各自成功就参与比较，取其中最大的版本号：
+    /// 这样既不怕某个源被限流/拦成 403，也不会被某个 CDN 的旧缓存骗成「已是最新」。
     private static func fetchLatestTag() async throws -> String {
-        var lastError: Error = URLError(.badServerResponse)
-
-        // 1) GitHub API（配额够时最快）
-        do {
-            return try await fetchFromAPI()
-        } catch {
-            lastError = error
-        }
-
-        // 2) 仓库 Info.plist（raw / 镜像 / jsDelivr），读 CFBundleShortVersionString
         let plistSources = [
             "https://raw.githubusercontent.com/iwinkers/shijing/main/Info.plist",
             "https://ghproxy.net/https://raw.githubusercontent.com/iwinkers/shijing/main/Info.plist",
             "https://cdn.jsdelivr.net/gh/iwinkers/shijing@main/Info.plist"
         ]
-        for source in plistSources {
-            do {
-                return try await fetchFromPlist(source)
-            } catch {
-                lastError = error
+        var lastError: Error = URLError(.badServerResponse)
+
+        let found: String? = await withTaskGroup(of: Result<String, Error>.self) { group -> String? in
+            group.addTask {
+                do { return .success(try await Self.fetchFromRedirect()) } catch { return .failure(error) }
             }
+            group.addTask {
+                do { return .success(try await Self.fetchFromAPI()) } catch { return .failure(error) }
+            }
+            group.addTask {
+                do { return .success(try await Self.fetchFromAPI(mirror: true)) } catch { return .failure(error) }
+            }
+            for source in plistSources {
+                group.addTask {
+                    do { return .success(try await Self.fetchFromPlist(source)) } catch { return .failure(error) }
+                }
+            }
+            var best: String?
+            for await result in group {
+                switch result {
+                case .success(let tag):
+                    if let current = best {
+                        if compare(tag, current) > 0 { best = tag }
+                    } else {
+                        best = tag
+                    }
+                case .failure(let error):
+                    lastError = error
+                }
+            }
+            return best
         }
+        if let found { return found }
         throw lastError
     }
 
-    private static func fetchFromAPI() async throws -> String {
-        guard let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest") else {
+    private static func fetchFromAPI(mirror: Bool = false) async throws -> String {
+        let base = mirror
+            ? "https://gh-proxy.com/https://api.github.com/repos/\(repo)/releases/latest"
+            : "https://api.github.com/repos/\(repo)/releases/latest"
+        guard let url = URL(string: base) else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: url)
@@ -115,6 +134,26 @@ enum UpdateChecker {
         struct Release: Decodable { let tag_name: String }
         let release = try JSONDecoder().decode(Release.self, from: data)
         return release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+    }
+
+    /// 直接访问 releases/latest 让 GitHub 跳到 /releases/tag/vX.Y.Z，从最终地址里读版本号：
+    /// 这是发布后立即生效的一条，不占 api 配额，也不受 raw/jsDelivr 缓存影响。
+    private static func fetchFromRedirect() async throws -> String {
+        guard let url = URL(string: "https://github.com/\(repo)/releases/latest") else {
+            throw URLError(.badURL)
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("shijing-mac", forHTTPHeaderField: "User-Agent")
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let finalURL = http.url else {
+            throw URLError(.badServerResponse)
+        }
+        let last = finalURL.lastPathComponent
+        guard last.hasPrefix("v"), last.count > 1 else { throw URLError(.cannotParseResponse) }
+        return String(last.dropFirst())
     }
 
     /// 从 Info.plist 文本里取版本号（不依赖 API 配额，也不会被 GitHub 网页限流）
