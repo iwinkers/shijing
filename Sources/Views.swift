@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.53"
+    static let appVersion = "1.54"
 }
 
 // MARK: - 根视图
@@ -329,7 +329,7 @@ struct SidebarRow: View {
                 .foregroundStyle(iconColor)
                 .frame(width: 22)
             Text(title)
-                .font(.system(size: 15))
+                .font(.system(size: 15, weight: .semibold))
                 .lineLimit(1)
             Spacer(minLength: 6)
             if count > 0 {

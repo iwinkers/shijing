@@ -2,28 +2,241 @@ import AppKit
 
 // 体育各栏目的行样式：统一走 SportRowView（标题 / 摘要 / 元信息），
 // 与新闻栏目的列表排版一致，不再用圆角卡片。
+// 例外是足/篮赛程：按网页版赛程页的卡片式排版（左侧日期块、赛事标签、
+// 对阵双方、场馆与北京时间、右侧时间/状态、添加到日历）。
 
-// MARK: - 足篮球赛程
+// MARK: - 日历导出
 
-final class ScheduleCardView: SportRowView {
+@MainActor
+enum SportCal {
+    /// 未开赛、且是足/篮联赛程，才值得加进日历
+    static func canAdd(_ m: Match) -> Bool {
+        guard m.res == "todo", m.cat == "football" || m.cat == "basketball",
+              let t = m.time, !t.isEmpty, let d = m.date, !d.isEmpty else { return false }
+        return !DataStore.isLive(m)
+    }
+
+    /// 生成 .ics 并用系统日历打开
+    static func export(_ m: Match) {
+        guard let date = m.date, let time = m.time else { return }
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "zh_CN")
+        fmt.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        guard let start = fmt.date(from: date + " " + time + ":00") else { return }
+        let dur = (m.cat == "basketball") ? 150 : 120
+        let end = start.addingTimeInterval(TimeInterval(dur * 60))
+        let utc = TimeZone(identifier: "UTC")!
+        let iso: (Date) -> String = { d in
+            let g = Calendar(identifier: .gregorian).dateComponents(in: utc, from: d)
+            return String(format: "%04d%02d%02dT%02d%02d%02dZ", g.year!, g.month!, g.day!, g.hour!, g.minute!, g.second!)
+        }
+        let esc: (String) -> String = {
+            $0.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: ";", with: "\\;")
+                .replacingOccurrences(of: ",", with: "\\,")
+        }
+        let summary = esc((m.title.map { $0 + "：" } ?? "") + DataStore.shared.cnFlag + (m.team ?? "") + " vs " + (m.opp ?? ""))
+        let ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Doubao//ChinaTeams//ZH", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+                   "BEGIN:VEVENT", "UID:match-\(date)-\(m.opp ?? "")-\(Int.random(in: 100000...999999))@doubao.app",
+                   "DTSTAMP:\(iso(Date()))", "DTSTART:\(iso(start))", "DTEND:\(iso(end))",
+                   "SUMMARY:\(summary)", "LOCATION:\(esc(m.venue ?? ""))", "DESCRIPTION:\(esc(m.note ?? ""))", "END:VEVENT", "END:VCALENDAR"].joined(separator: "\r\n")
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("中国之队赛程-\(date)-\(m.opp ?? "").ics")
+        try? ics.data(using: .utf8)?.write(to: tmp)
+        NSWorkspace.shared.open(tmp)
+    }
+}
+
+// MARK: - 足篮球赛程（网页版卡片式排版）
+
+final class ScheduleCardView: NSView {
+    private let model: Match
+    private var onClick: (() -> Void)?
+    private var hovered = false { didSet { applyLook() } }
+    private let card = NSView()
+
+    private static let cardRadius: CGFloat = 14
+
+    private func applyLook() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let fill = dark ? NSColor.white.withAlphaComponent(hovered ? 0.10 : 0.055)
+                            : (hovered ? NSColor(white: 0.96, alpha: 1) : .white)
+            let border = dark ? NSColor.white.withAlphaComponent(hovered ? 0.16 : 0.10)
+                              : NSColor.black.withAlphaComponent(0.09)
+            card.layer?.cornerRadius = Self.cardRadius
+            card.layer?.backgroundColor = fill.cgColor
+            card.layer?.borderWidth = 1
+            card.layer?.borderColor = border.cgColor
+            card.layer?.shadowColor = NSColor.black.cgColor
+            card.layer?.shadowOpacity = (dark || hovered) && hovered ? 0.22 : 0
+            card.layer?.shadowRadius = hovered ? 10 : 0
+            card.layer?.shadowOffset = CGSize(width: 0, height: -2)
+        }
+    }
+
     init(match: Match, onTap: @escaping () -> Void) {
-        let live = DataStore.isLive(match)
-        let status: String? = live ? "进行中" : (match.res == "todo" ? nil : DataStore.shared.resLabel[match.res ?? ""])
+        self.model = match
+        super.init(frame: .zero)
+        self.onClick = onTap
+        wantsLayer = true
 
-        let score = (match.score ?? "").isEmpty ? nil : match.score
-        let title = "\(match.team ?? "") vs \(match.opp ?? "")"
-        let summary = SportText.join(match.title, match.note)
-        let meta = SportText.join(DataStore.shared.catLabel[match.cat ?? ""],
-                                  match.venue,
-                                  match.time,
-                                  score,
-                                  status)
-        super.init(title: title,
-                   summary: SportText.clip(summary, 120),
-                   meta: meta)
-        onClick = onTap
+        card.wantsLayer = true
+        card.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(card)
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: trailingAnchor),
+            card.topAnchor.constraint(equalTo: topAnchor),
+            card.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+
+        let live = DataStore.isLive(match)
+        let finished = !live && !(match.score ?? "").isEmpty && match.res != "todo"
+        let status = live ? "进行中" : (match.res == "todo" ? "待赛" : DataStore.shared.resLabel[match.res ?? ""])
+
+        // 左：日期块
+        let (md, wk) = UI.splitDate(match.date)
+        let dateBox = NSView()
+        dateBox.wantsLayer = true
+        dateBox.layer?.cornerRadius = 10
+        dateBox.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor
+        dateBox.translatesAutoresizingMaskIntoConstraints = false
+        let dateStack = NSStackView()
+        dateStack.orientation = .vertical
+        dateStack.alignment = .centerX
+        dateStack.spacing = 1
+        dateStack.translatesAutoresizingMaskIntoConstraints = false
+        let mdLabel = UI.label(text: md, font: .systemFont(ofSize: 17, weight: .semibold), color: .controlAccentColor, alignment: .center)
+        let wkLabel = UI.label(text: wk, font: .systemFont(ofSize: 10.5), color: .secondaryLabelColor, alignment: .center)
+        dateStack.addArrangedSubview(mdLabel)
+        dateStack.addArrangedSubview(wkLabel)
+        dateBox.addSubview(dateStack)
+        NSLayoutConstraint.activate([
+            dateBox.widthAnchor.constraint(equalToConstant: 54),
+            dateBox.heightAnchor.constraint(equalToConstant: 54),
+            dateStack.centerXAnchor.constraint(equalTo: dateBox.centerXAnchor),
+            dateStack.centerYAnchor.constraint(equalTo: dateBox.centerYAnchor),
+        ])
+
+        // 中：标签行 / 对阵 / 场馆 / 北京时间
+        let tagRow = NSStackView()
+        tagRow.orientation = .horizontal
+        tagRow.alignment = .centerY
+        tagRow.spacing = 6
+        let catText = DataStore.shared.catLabel[match.cat ?? ""] ?? ""
+        if !catText.isEmpty {
+            tagRow.addArrangedSubview(UI.badge(text: catText,
+                                             color: .controlAccentColor,
+                                             bg: NSColor.controlAccentColor.withAlphaComponent(0.16)))
+        }
+        let comp = UI.label(text: match.title, font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, lines: 1)
+        tagRow.addArrangedSubview(comp)
+
+        let side = (match.team ?? "").isEmpty
+            ? ""
+            : "\(DataStore.shared.cnFlag)\(match.team ?? "")  vs  \(match.opp ?? "")"
+        let titleLabel = UI.label(text: side.isEmpty ? (match.opp ?? "") : side,
+                                  font: .systemFont(ofSize: 15, weight: .semibold), lines: 2)
+        let venueLabel = UI.label(text: match.venue, font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, lines: 2)
+        let noteLabel = UI.label(text: SportText.clip(match.note ?? "", 90), font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor, lines: 2)
+
+        let main = NSStackView()
+        main.orientation = .vertical
+        main.alignment = .leading
+        main.spacing = 4
+        main.addArrangedSubview(tagRow)
+        main.addArrangedSubview(titleLabel)
+        if !(match.venue ?? "").isEmpty { main.addArrangedSubview(venueLabel) }
+        if !(match.note ?? "").isEmpty { main.addArrangedSubview(noteLabel) }
+
+        var calBtn: NSButton?
+        if SportCal.canAdd(match) {
+            let b = NSButton(title: " 添加到日历", target: self, action: #selector(tapCalendar))
+            b.image = NSImage(systemSymbolName: "calendar", accessibilityDescription: nil)
+            b.imagePosition = .imageLeading
+            b.font = .systemFont(ofSize: 11.5)
+            b.isBordered = false
+            b.bezelStyle = .regularSquare
+            b.focusRingType = .none
+            b.contentTintColor = .controlAccentColor
+            b.wantsLayer = true
+            b.layer?.cornerRadius = 10
+            b.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.13).cgColor
+            b.translatesAutoresizingMaskIntoConstraints = false
+            b.heightAnchor.constraint(equalToConstant: 22).isActive = true
+            main.setCustomSpacing(8, after: main.arrangedSubviews.last!)
+            main.addArrangedSubview(b)
+            calBtn = b
+        }
+
+        // 右：时间 + 比分/状态
+        let timeStack = NSStackView()
+        timeStack.orientation = .vertical
+        timeStack.alignment = .trailing
+        timeStack.spacing = 2
+        timeStack.translatesAutoresizingMaskIntoConstraints = false
+        timeStack.setContentHuggingPriority(.required, for: .horizontal)
+        timeStack.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let timeLabel = UI.label(text: match.time, font: .systemFont(ofSize: 16, weight: .semibold), alignment: .right)
+        timeStack.addArrangedSubview(timeLabel)
+        if finished, let score = match.score, !score.isEmpty {
+            let win = (match.res == "win")
+            let s = UI.label(text: score,
+                             font: .systemFont(ofSize: 13, weight: .semibold),
+                             color: win ? .systemGreen : (match.res == "loss" ? .systemRed : .secondaryLabelColor),
+                             alignment: .right)
+            timeStack.addArrangedSubview(s)
+        }
+        if let status, !status.isEmpty {
+            let c: NSColor = live ? .systemRed : .secondaryLabelColor
+            timeStack.addArrangedSubview(UI.label(text: status, font: .systemFont(ofSize: 11.5), color: c, alignment: .right))
+        }
+
+        let row = NSStackView(views: [dateBox, main, timeStack])
+        row.orientation = .horizontal
+        row.alignment = .top
+        row.spacing = 12
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.distribution = .fill
+        row.setCustomSpacing(14, after: dateBox)
+        main.setContentHuggingPriority(NSLayoutConstraint.Priority(249), for: .horizontal)
+        main.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        card.addSubview(row)
+
+        for l in [titleLabel, venueLabel, noteLabel] {
+            l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+            row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+            row.topAnchor.constraint(equalTo: card.topAnchor, constant: 13),
+            row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -13),
+            main.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
+        ])
+        calBtn?.leadingAnchor.constraint(equalTo: main.leadingAnchor).isActive = true
+
+        applyLook()
+
+        addTrackingArea(NSTrackingArea(rect: .zero,
+                                       options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                       owner: self, userInfo: nil))
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyLook()
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+    override func mouseUp(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if bounds.contains(p) { onClick?() }
+    }
+
+    @objc private func tapCalendar() { SportCal.export(model) }
 }
 
 // MARK: - 最新消息

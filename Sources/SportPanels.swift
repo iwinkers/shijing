@@ -203,7 +203,13 @@ final class SchedulePanel: NSView {
             }
             list.addFullWidth(SportList.sectionHeader(SportList.dayTitle(g.key.isEmpty ? nil : g.key)))
             for (i, m) in g.items.enumerated() {
-                addRow(list, ScheduleCardView(match: m) { self.onOpen(m) }, last: i == g.items.count - 1)
+                list.addFullWidth(ScheduleCardView(match: m) { self.onOpen(m) })
+                if i < g.items.count - 1 {
+                    let gap = NSView()
+                    gap.translatesAutoresizingMaskIntoConstraints = false
+                    gap.heightAnchor.constraint(equalToConstant: 9).isActive = true
+                    list.addArrangedSubview(gap)
+                }
             }
         }
         renderSquad()

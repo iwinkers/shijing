@@ -383,33 +383,10 @@ final class DetailSheetController: NSWindowController {
 
     // MARK: - 日历导出
 
-    private func canAddCal(_ m: Match) -> Bool {
-        guard m.res == "todo", m.cat == "football" || m.cat == "basketball", let t = m.time, !t.isEmpty else { return false }
-        return !DataStore.isLive(m)
-    }
+    private func canAddCal(_ m: Match) -> Bool { SportCal.canAdd(m) }
 
     @objc private func addToCalendar() {
-        guard let m = match, let date = m.date, let time = m.time else { return }
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "zh_CN")
-        fmt.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        guard let start = fmt.date(from: date + " " + time + ":00") else { return }
-        let dur = (m.cat == "basketball") ? 150 : 120
-        let end = start.addingTimeInterval(TimeInterval(dur * 60))
-        let utc = TimeZone(identifier: "UTC")!
-        let iso: (Date) -> String = { d in
-            let g = Calendar(identifier: .gregorian).dateComponents(in: utc, from: d)
-            return String(format: "%04d%02d%02dT%02d%02d%02dZ", g.year!, g.month!, g.day!, g.hour!, g.minute!, g.second!)
-        }
-        let esc: (String) -> String = { $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: ";", with: "\\;").replacingOccurrences(of: ",", with: "\\,") }
-        let summary = esc((m.title.map { $0 + "：" } ?? "") + DataStore.shared.cnFlag + (m.team ?? "") + " vs " + (m.opp ?? ""))
-        let ics = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Doubao//ChinaTeams//ZH","CALSCALE:GREGORIAN","METHOD:PUBLISH",
-                   "BEGIN:VEVENT","UID:match-\(date)-\(m.opp ?? "")-\(Int.random(in: 100000...999999))@doubao.app",
-                   "DTSTAMP:\(iso(Date()))","DTSTART:\(iso(start))","DTEND:\(iso(end))",
-                   "SUMMARY:\(summary)","LOCATION:\(esc(m.venue ?? ""))","DESCRIPTION:\(esc(m.note ?? ""))","END:VEVENT","END:VCALENDAR"].joined(separator: "\r\n")
-        let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("中国之队赛程-\(date)-\(m.opp ?? "").ics")
-        try? ics.data(using: .utf8)?.write(to: tmp)
-        NSWorkspace.shared.open(tmp)
+        guard let m = match else { return }
+        SportCal.export(m)
     }
 }
