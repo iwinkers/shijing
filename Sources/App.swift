@@ -2,6 +2,8 @@ import SwiftUI
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private static let frameAutosaveName = "MainWindow"
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -22,8 +24,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                object: nil, queue: .main) { _ in
             Self.clearWindowTitles()
         }
-        // 首次启动给一个合适大小并居中，之后尊重用户自己的窗口尺寸
-        if !UserDefaults.standard.bool(forKey: "didSetInitialFrame") {
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
+                                               object: nil, queue: .main) { note in
+            guard let w = note.object as? NSWindow,
+                  Self.mainWindows().first === w else { return }
+            w.saveFrame(usingName: Self.frameAutosaveName)
+        }
+        // 记住上次关闭时的窗口大小与位置
+        for delay in [0.02, 0.3, 0.9] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.attachFrameAutosave() }
+        }
+        // 首次启动且从未有记录时，给一个合适大小并居中；之后一律沿用用户自己的窗口尺寸
+        if !UserDefaults.standard.bool(forKey: "didSetInitialFrame"),
+           UserDefaults.standard.string(forKey: "NSWindow Frame \(Self.frameAutosaveName)") == nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 guard let window = NSApp.windows.first(where: { $0.isVisible }) else { return }
                 let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
@@ -39,6 +52,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// 给 SwiftUI 建出来的主窗口挂上系统原生的 frame 自动保存/恢复
+    static func attachFrameAutosave() {
+        for window in mainWindows() {
+            if window.frameAutosaveName != frameAutosaveName {
+                let restored = window.setFrameUsingName(frameAutosaveName)
+                window.setFrameAutosaveName(frameAutosaveName)
+                // 记录不在屏上（外接屏拔掉）或比最小尺寸还小时，丢弃记录，让 SwiftUI 走默认尺寸
+                let minSize = window.contentMinSize
+                if restored,
+                   window.frame.width < minSize.width || window.frame.height < minSize.height
+                   || !frameIsOnScreen(window.frame) {
+                    window.setContentSize(minSize)
+                    window.center()
+                }
+            }
+            window.isRestorable = true
+        }
+    }
+
+    /// 关闭窗口 / 退出前主动落盘一次，保证下次启动恢复到这个尺寸
+    static func saveMainWindowFrame() {
+        for window in mainWindows() {
+            window.saveFrame(usingName: frameAutosaveName)
+        }
+    }
+
+    /// 找出真正的主窗口（排除设置、关于等辅助窗口，按面积取最大的一个）
+    static func mainWindows() -> [NSWindow] {
+        let candidates = NSApp.windows.filter {
+            $0.canBecomeMain && !$0.isSheet && $0.styleMask.contains(.titled) && !($0 is NSPanel)
+        }
+        guard let biggest = candidates.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })
+        else { return [] }
+        return [biggest]
+    }
+
+    /// 记录下的 frame 是否仍落在某块屏幕上
+    static func frameIsOnScreen(_ frame: NSRect) -> Bool {
+        let screens = NSScreen.screens.map(\.visibleFrame)
+        guard !screens.isEmpty else { return true }
+        return screens.contains { $0.intersects(frame) }
+    }
+
     /// 窗口标题置空并隐藏，避免 macOS 26 把「市井」画在主面板/侧栏左上角
     static func clearWindowTitles() {
         for window in NSApp.windows where window.canBecomeMain {
@@ -50,6 +106,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        Self.saveMainWindowFrame()
     }
 }
 

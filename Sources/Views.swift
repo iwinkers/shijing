@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.58"
+    static let appVersion = "1.59"
 }
 
 // MARK: - 根视图
@@ -183,6 +183,12 @@ struct SidebarView: View {
         .onReceive(NotificationCenter.default.publisher(for: .sportDataUpdated)) { _ in
             sportTick += 1
         }
+        .onAppear {
+            // 启动时把键盘焦点直接给搜索框，版本号等纯展示控件不再被系统画焦点框
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                searchFocused = true
+            }
+        }
     }
 
     /// 侧栏底部一行：新闻与体育各更新到哪天，点一下两个都立即刷新
@@ -322,12 +328,15 @@ struct SidebarView: View {
                 .buttonStyle(.plain)
                 .focusable(false)
             }
-            // 版本号放进搜索框右端：不再单独占一行，也不会在启动时被系统画上焦点框
-            VersionLabel()
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
         .modifier(GlassCapsule())
+        // 焦点在搜索框时给一圈淡描边，替代版本号上那个系统焦点框
+        .overlay(
+            Capsule().strokeBorder(Theme.accent.opacity(searchFocused ? 0.55 : 0), lineWidth: 1.4)
+        )
+        .animation(.easeOut(duration: 0.12), value: searchFocused)
     }
 }
 
@@ -413,8 +422,12 @@ struct BrandHeader: View {
     var body: some View {
         HStack(spacing: 11) {
             BrandIcon(size: 40)
-            Text("市井")
-                .font(.system(size: 19.5, weight: .semibold))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("市井")
+                    .font(.system(size: 19.5, weight: .semibold))
+                // 版本号仍在「市井」下面；本身不接收焦点，启动时的焦点交给搜索框
+                VersionLabel()
+            }
             Spacer(minLength: 0)
             Button {
                 cloud.syncNow()
