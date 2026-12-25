@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.60"
+    static let appVersion = "1.60.1"
 }
 
 // MARK: - 根视图
@@ -169,9 +169,11 @@ struct SidebarView: View {
             BrandHeader()
             searchField
                 .padding(.horizontal, 12)
+            freshnessFooter
+                .padding(.horizontal, 12)
+                .padding(.top, 2)
                 .padding(.bottom, 8)
             sidebarList
-            freshnessFooter
         }
         .sheet(isPresented: $showRSSSheet) {
             RSSSheet()
@@ -191,7 +193,7 @@ struct SidebarView: View {
         }
     }
 
-    /// 侧栏底部一行：新闻与体育各更新到哪天，点一下两个都立即刷新
+    /// 搜索框下面一行：新闻与体育各更新到哪天，点一下两个都立即刷新
     private var freshnessFooter: some View {
         Button {
             store.syncFromURL()
@@ -199,16 +201,15 @@ struct SidebarView: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(.system(size: 12.5, weight: .medium))
                 Text(freshnessText)
-                    .font(.system(size: 11))
+                    .font(.system(size: 12.5, weight: .regular))
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(.tertiary)
-            .padding(.horizontal, 14)
-            .padding(.top, 3)
-            .padding(.bottom, 7)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
