@@ -185,26 +185,39 @@ final class SchedulePanel: NSView {
             renderSquad()
             return
         }
-        // 日期倒序；同一天里进行中的排最前，其余按时间顺序
-        let sorted = data.sorted { a, b in
-            let da = a.date ?? "", db = b.date ?? ""
-            if da != db { return da > db }
-            let la = DataStore.isLive(a), lb = DataStore.isLive(b)
-            if la != lb { return la }
-            return (a.time ?? "") < (b.time ?? "")
+
+        // 与网页版赛程一致：分「正在进行 / 即将开始 / 已结束」三段
+        var live: [Match] = [], upcoming: [Match] = [], done: [Match] = []
+        for m in data {
+            if DataStore.isLive(m) { live.append(m) }
+            else if (m.res ?? "todo") == "todo" { upcoming.append(m) }
+            else { done.append(m) }
         }
-        let groups = groupedByDay(sorted, date: { $0.date })
-        for (gi, g) in groups.enumerated() {
-            if gi > 0 {
+        let time: (Match) -> String = { ($0.date ?? "") + " " + ($0.time ?? "") }
+        live.sort { time($0) < time($1) }
+        // 即将开始：最近的排最前（按时间顺序）
+        upcoming.sort { time($0) < time($1) }
+        // 已结束：最新的排最前
+        done.sort { time($0) > time($1) }
+
+        let sections: [(String, [Match], String?)] = [
+            ("正在进行", live, nil),
+            ("即将开始", upcoming, "按时间顺序"),
+            ("已结束", done, "点击卡片查看详情"),
+        ]
+        var first = true
+        for (title, items, hint) in sections where !items.isEmpty {
+            if !first {
                 let gap = NSView()
                 gap.translatesAutoresizingMaskIntoConstraints = false
-                gap.heightAnchor.constraint(equalToConstant: 1).isActive = true
+                gap.heightAnchor.constraint(equalToConstant: 12).isActive = true
                 list.addArrangedSubview(gap)
             }
-            list.addFullWidth(SportList.sectionHeader(SportList.dayTitle(g.key.isEmpty ? nil : g.key)))
-            for (i, m) in g.items.enumerated() {
+            first = false
+            list.addFullWidth(sectionHeader(title, count: items.count, hint: hint))
+            for (i, m) in items.enumerated() {
                 list.addFullWidth(ScheduleCardView(match: m) { self.onOpen(m) })
-                if i < g.items.count - 1 {
+                if i < items.count - 1 {
                     let gap = NSView()
                     gap.translatesAutoresizingMaskIntoConstraints = false
                     gap.heightAnchor.constraint(equalToConstant: 9).isActive = true
@@ -213,6 +226,34 @@ final class SchedulePanel: NSView {
             }
         }
         renderSquad()
+    }
+
+    /// 分段标题：「即将开始 3 场」+ 右侧提示，与网页版赛程一致
+    private func sectionHeader(_ title: String, count: Int, hint: String?) -> NSView {
+        let holder = NSView()
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.alignment = .firstBaseline
+        row.spacing = 6
+        row.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(row)
+
+        row.addArrangedSubview(UI.label(text: title, font: .systemFont(ofSize: 15, weight: .semibold)))
+        row.addArrangedSubview(UI.label(text: "\(count) 场", font: .systemFont(ofSize: 12), color: .tertiaryLabelColor))
+        if let hint, !hint.isEmpty {
+            let spacer = NSView()
+            spacer.translatesAutoresizingMaskIntoConstraints = false
+            spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+            row.addArrangedSubview(spacer)
+            row.addArrangedSubview(UI.label(text: hint, font: .systemFont(ofSize: 11), color: .tertiaryLabelColor, alignment: .right))
+        }
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 2),
+            row.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -2),
+            row.topAnchor.constraint(equalTo: holder.topAnchor, constant: 10),
+            row.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -8),
+        ])
+        return holder
     }
 
     private func renderSquad() {
