@@ -237,4 +237,13 @@ enum DateParsing {
         df.dateFormat = "M月d日 HH:mm"
         return df
     }()
+
+    /// 紧凑日期（侧栏「内容更新至」用）
+    static let shortDay: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "zh_CN")
+        df.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        df.dateFormat = "M-d"
+        return df
+    }()
 }

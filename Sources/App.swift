@@ -9,6 +9,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.global(qos: .userInitiated).async {
             _ = DataStore.shared.news.count
         }
+        // 内置体育数据只是兜底：启动后再去仓库拉一次，有更新就地替换
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            DataStore.shared.refreshRemote()
+        }
         // 主面板左上角不再出现「市井」：窗口标题清空，只保留红绿灯
         Self.clearWindowTitles()
         for delay in [0.2, 0.6, 1.2] {
@@ -84,8 +88,11 @@ struct DailyNewsApp: App {
                     NotificationCenter.default.post(name: .showSyncSettings, object: nil)
                 }
                 .keyboardShortcut(",", modifiers: .command)
-                Button("同步数据") { store.syncFromURL() }
-                    .keyboardShortcut("r", modifiers: .command)
+                Button("同步数据") {
+                    store.syncFromURL()
+                    DataStore.shared.refreshRemote(force: true)
+                }
+                .keyboardShortcut("r", modifiers: .command)
                 Button("打开网页版") { NSWorkspace.shared.open(Theme.siteURL) }
                     .keyboardShortcut("o", modifiers: [.command, .shift])
             }

@@ -30,6 +30,8 @@ final class SportPanelHost: NSView {
     private var panelCache: [String: NSView] = [:]
     /// 正在等待异步构建的栏目 key，用来丢弃过期构建
     private var pendingKey: String?
+    /// 当前展示的栏目 key：体育数据在线刷新后要按它原地重建
+    private var currentKey: String?
     /// 持有详情弹层，避免被释放
     private var sheets: [NSWindowController] = []
 
@@ -67,6 +69,16 @@ final class SportPanelHost: NSView {
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
                                                name: NSView.boundsDidChangeNotification,
                                                object: scroll.contentView)
+
+        // 远端体育数据换了，缓存的面板整批作废，按当前栏目原地重建
+        NotificationCenter.default.addObserver(self, selector: #selector(sportDataReloaded),
+                                               name: .sportDataUpdated, object: nil)
+    }
+
+    @objc private func sportDataReloaded() {
+        panelCache.removeAll()
+        guard let key = currentKey else { return }
+        show(key: key)
     }
 
     override func layout() {
@@ -106,6 +118,7 @@ final class SportPanelHost: NSView {
 
     func show(key: String) {
         pendingKey = key
+        currentKey = key
         // 切过来时滚动条复位，避免沿用上一个栏目的偏移
         scroll.contentView.scroll(to: .zero)
         scroll.reflectScrolledClipView(scroll.contentView)

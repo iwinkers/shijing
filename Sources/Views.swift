@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.56"
+    static let appVersion = "1.57"
 }
 
 // MARK: - 根视图
@@ -159,6 +159,8 @@ struct SidebarView: View {
 
     @ObservedObject private var rss = RSSStore.shared
     @State private var showRSSSheet = false
+    /// 体育数据换新后 ticking 一下，让底部「更新至」跟着重算
+    @State private var sportTick = 0
 
     private var counts: [String: Int] { store.unreadCounts }
 
@@ -169,6 +171,7 @@ struct SidebarView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
             sidebarList
+            freshnessFooter
         }
         .sheet(isPresented: $showRSSSheet) {
             RSSSheet()
@@ -177,6 +180,52 @@ struct SidebarView: View {
         .onReceive(NotificationCenter.default.publisher(for: .focusSidebarSearch)) { _ in
             searchFocused = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .sportDataUpdated)) { _ in
+            sportTick += 1
+        }
+    }
+
+    /// 侧栏底部一行：新闻与体育各更新到哪天，点一下两个都立即刷新
+    private var freshnessFooter: some View {
+        Button {
+            store.syncFromURL()
+            DataStore.shared.refreshRemote(force: true)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 10.5, weight: .medium))
+                Text(freshnessText)
+                    .font(.system(size: 11))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.tertiary)
+            .padding(.horizontal, 14)
+            .padding(.top, 3)
+            .padding(.bottom, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(freshnessHelp)
+        .accessibilityLabel(freshnessHelp)
+    }
+
+    private var freshnessText: String {
+        _ = sportTick
+        func short(_ d: Date?) -> String {
+            guard let d else { return "—" }
+            return DateParsing.shortDay.string(from: d)
+        }
+        return "更新至 新闻 \(short(store.freshestDate)) · 体育 \(short(DataStore.shared.newsStamp))"
+    }
+
+    private var freshnessHelp: String {
+        _ = sportTick
+        func full(_ d: Date?) -> String {
+            guard let d else { return "暂无内容" }
+            return DateParsing.fullLabel.string(from: d)
+        }
+        return "新闻 \(full(store.freshestDate))；体育 \(full(DataStore.shared.newsStamp))。点击立即刷新"
     }
 
     /// 列表单独一层：品牌区不再挂在滚动视图的 safeAreaInset 上，
@@ -306,6 +355,8 @@ struct GlassCapsule: ViewModifier {
 extension Notification.Name {
     static let focusSidebarSearch = Notification.Name("focusSidebarSearch")
     static let showSyncSettings = Notification.Name("showSyncSettings")
+    /// 体育数据被远端刷新后广播，体育面板据此重建
+    static let sportDataUpdated = Notification.Name("shijing.sportDataUpdated")
 }
 
 struct SidebarRow: View {

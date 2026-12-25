@@ -37,6 +37,10 @@ final class NewsStore: ObservableObject {
         let t = UserDefaults.standard.double(forKey: "lastSync")
         return t > 0 ? Date(timeIntervalSince1970: t) : nil
     }()
+    /// 上一次发起同步的时刻（成功失败都算），用来给「切回应用补拉」做节流
+    private var lastSyncAttempt: Date = .distantPast
+    /// 正在同步：定时器、激活补拉和手动点按不叠加
+    private var isSyncing = false
 
     /// 未读计数缓存：侧边栏每次重绘都要用，逐条扫描 700+ 条会拖慢切栏目
     private var unreadCache: [String: Int] = [:]
@@ -71,7 +75,11 @@ final class NewsStore: ObservableObject {
         rebuildUnread()
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                               object: nil, queue: .main) { _ in
-            Task { @MainActor in NewsStore.shared.scanInbox() }
+            Task { @MainActor in
+                NewsStore.shared.scanInbox()
+                NewsStore.shared.refreshIfStale()
+                DataStore.shared.refreshRemote()
+            }
         }
         // 初始化结束（shared 已就绪）后再启动 iCloud 同步
         DispatchQueue.main.async { CloudSync.shared.start() }
@@ -80,22 +88,34 @@ final class NewsStore: ObservableObject {
 
     // MARK: 云数据源自动同步
 
-    /// 启动 3 秒后拉一次，之后每 3 小时拉一次；只在新内容时合并，失败只改状态不弹窗
+    /// 启动 2 秒后拉一次，之后每 20 分钟拉一次，切回应用时再补一次；
+    /// 只在新内容时合并，失败只改状态不弹窗
     func startAutoSync() {
         autoSyncTimer?.invalidate()
         guard autoSyncEnabled else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self, self.autoSyncEnabled else { return }
             self.syncFromURL(silent: true)
+            DataStore.shared.refreshRemote()
         }
-        let timer = Timer(timeInterval: 3 * 60 * 60, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 20 * 60, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.autoSyncEnabled else { return }
                 self.syncFromURL(silent: true)
+                DataStore.shared.refreshRemote()
             }
         }
         RunLoop.main.add(timer, forMode: .common)
         autoSyncTimer = timer
+    }
+
+    /// 切回应用时调用：上次成功同步超过 10 分钟就补一次，避免长时间挂着看到的还是老内容
+    func refreshIfStale(minutes: Double = 10) {
+        guard autoSyncEnabled else { return }
+        let last = max(lastSync ?? .distantPast, lastSyncAttempt)
+        guard Date().timeIntervalSince(last) > minutes * 60 else { return }
+        syncFromURL(silent: true)
+        DataStore.shared.refreshRemote()
     }
 
     func setAutoSync(_ on: Bool) {
@@ -369,54 +389,89 @@ final class NewsStore: ObservableObject {
             if !silent { status = "请先在「同步源」里填写数据地址" }
             return
         }
+        guard !isSyncing else { return }
+        isSyncing = true
+        lastSyncAttempt = Date()
         if !silent {
             isBusy = true
             status = "正在同步…"
         }
-        // 主地址失败时依次换备用镜像（国内直连 GitHub raw 常被拦）
+        // 主地址和备用镜像一起拉，谁给的内容最新就用谁。
+        // 只按「请求是否成功」挑地址会踩坑：CDN（jsDelivr）常把几小时前的旧内容当成功返回，
+        // 于是永远停在老数据上，看起来就像新闻没更新。
         var seen = Set<String>()
         let candidates = ([raw] + NewsStore.syncMirrors).filter { !$0.isEmpty && seen.insert($0).inserted }
-        fetchFirst(candidates, index: 0, silent: silent, lastError: nil)
+        Task { @MainActor in
+            var best: [NewsItem]?
+            var bestStamp = Date.distantPast
+            await withTaskGroup(of: [NewsItem].self) { group in
+                for candidate in candidates {
+                    group.addTask { await NewsStore.download(candidate) ?? [] }
+                }
+                for await list in group where !list.isEmpty {
+                    let stamp = list.compactMap(\.date).max() ?? .distantPast
+                    if best == nil || stamp > bestStamp
+                        || (stamp == bestStamp && list.count > (best?.count ?? 0)) {
+                        best = list
+                        bestStamp = stamp
+                    }
+                }
+            }
+            self.isSyncing = false
+            self.isBusy = false
+            guard let best else {
+                self.status = "云数据源同步失败：地址都连不上，或返回的不是新闻数据"
+                return
+            }
+            let added = self.merge(best)
+            self.status = added > 0
+                ? "云数据源已更新：新增 \(added) 条，共 \(self.items.count) 条"
+                : "云数据源已检查：暂无新内容，共 \(self.items.count) 条"
+        }
     }
 
     /// 给 URL 加时间戳，绕开 CDN 缓存，保证每次都拿到最新数据
-    private func bustedURL(_ urlString: String) -> URL? {
+    private nonisolated static func bustedURL(_ urlString: String) -> URL? {
         let sep = urlString.contains("?") ? "&" : "?"
         return URL(string: urlString + sep + "t=\(Int(Date().timeIntervalSince1970))")
     }
 
-    private func fetchFirst(_ candidates: [String], index: Int, silent: Bool, lastError: String?) {
-        guard index < candidates.count else {
-            isBusy = false
-            status = "云数据源同步失败：\(lastError ?? "地址不可用")"
-            return
-        }
-        guard let url = bustedURL(candidates[index]) else {
-            fetchFirst(candidates, index: index + 1, silent: silent, lastError: lastError)
-            return
-        }
+    /// 单个地址拉数据：带时间戳 + 禁用本地缓存，失败或不是新闻数据都返回 nil
+    private nonisolated static func download(_ urlString: String) async -> [NewsItem]? {
+        guard let url = bustedURL(urlString) else { return nil }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 25
+        request.timeoutInterval = 20
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        URLSession.shared.dataTask(with: request) { data, resp, err in
-            Task { @MainActor in
-                if let err {
-                    self.fetchFirst(candidates, index: index + 1, silent: silent,
-                                    lastError: err.localizedDescription)
-                    return
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: request)
+            guard (resp as? HTTPURLResponse)?.statusCode ?? 200 == 200 else { return nil }
+            let list = decodeItems(data)
+            return (list?.isEmpty ?? true) ? nil : list
+        } catch {
+            return nil
+        }
+    }
+
+    /// 解码新闻数组（对象里套 items / data 等键也认）
+    private nonisolated static func decodeItems(_ data: Data) -> [NewsItem]? {
+        let dec = JSONDecoder()
+        if let arr = try? dec.decode([NewsItem].self, from: data) { return arr }
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            for key in ["items", "data", "records", "news_items", "results", "list"] {
+                if let raw = obj[key],
+                   let sub = try? JSONSerialization.data(withJSONObject: raw),
+                   let arr = try? dec.decode([NewsItem].self, from: sub) {
+                    return arr
                 }
-                guard let data, let list = self.decodeItems(data), !list.isEmpty else {
-                    self.fetchFirst(candidates, index: index + 1, silent: silent,
-                                    lastError: "返回内容不是有效新闻数据")
-                    return
-                }
-                let added = self.merge(list)
-                self.isBusy = false
-                self.status = added > 0
-                    ? "云数据源已更新：新增 \(added) 条，共 \(self.items.count) 条"
-                    : "云数据源已检查：暂无新内容，共 \(self.items.count) 条"
             }
-        }.resume()
+        }
+        return nil
+    }
+
+    /// 本地库里最新一条内容的发布时间（侧栏「内容更新至」用）
+    var freshestDate: Date? {
+        items.compactMap(\.date).max()
     }
 
     func importFile(_ url: URL) {

@@ -169,6 +169,17 @@ final class DataStore {
 
     struct PpGroup: Decodable { let name: String?; let ids: [String]? }
 
+    /// 当前数据里最新一条体育消息的日期：远端内容比它新才值得替换
+    private(set) var newsStamp: Date = .distantPast
+    /// 远端体育数据地址：和新闻同一个仓库，体育内容更新只要换 data/sport.json，不必重新发版
+    static let remoteURLs = [
+        "https://ghproxy.net/https://raw.githubusercontent.com/iwinkers/shijing/main/data/sport.json",
+        "https://cdn.jsdelivr.net/gh/iwinkers/shijing@main/data/sport.json",
+        "https://raw.githubusercontent.com/iwinkers/shijing/main/data/sport.json",
+    ]
+    private var isRefreshingRemote = false
+    private var lastRemoteAttempt: Date = .distantPast
+
     private init() { load() }
 
     private func load() {
@@ -176,28 +187,104 @@ final class DataStore {
               let data = try? Data(contentsOf: url) else {
             NSLog("✗ data.json 未找到"); return
         }
+        if !apply(data) { NSLog("✗ data.json 解析失败") }
+    }
+
+    /// 解码整包数据并替换内存里的内容；成功返回 true
+    @discardableResult
+    private func apply(_ data: Data) -> Bool {
+        guard let root = try? JSONDecoder().decode([String: JSONValue].self, from: data) else { return false }
+        apply(root: root)
+        return true
+    }
+
+    private func apply(root: [String: JSONValue]) {
+        matches = decode([Match].self, root["RAW_DATA"]) ?? []
+        // 体育消息只留最近两个月：12 月时删掉 10 月及更早，1 月时删掉 11 月及更早
+        let allNews = decode([News].self, root["NEWS"]) ?? []
+        news = allNews.filter { Self.inRetention($0.date) }
+        newsStamp = allNews.compactMap { $0.date.flatMap(Self.stampParser.date(from:)) }.max() ?? .distantPast
+        ppEvents = decode([PpEvent].self, root["PP_CAL"]) ?? []
+        ranks = decode([Rank].self, root["RANKS"]) ?? []
+        squads = decode([String: Squad].self, root["SQUADS"]) ?? [:]
+        ppRankEvents = decode([PpRankEvent].self, root["PP_RANKS"]) ?? []
+        yangSched = decode([YangSchedule].self, root["YANG_SCHED"]) ?? []
+        boxScores = decode([String: BoxScore].self, root["BOXSCORES"]) ?? [:]
+        boxPM = decode([String: BoxPM].self, root["BOXPM"]) ?? [:]
+        ppGroups = decode([String: PpGroup].self, root["PP_GROUPS"]) ?? [:]
+        ppRankAsof = str(root["PP_RANK_ASOF"]) ?? ""
+        cnFlag = str(root["CN_FLAG"]) ?? "🇨🇳"
+        flagCodes = decode([String: String].self, root["FLAGS"]) ?? [:]
+        flagAlias = decode([String: String].self, root["FLAG_ALIAS"]) ?? [:]
+        yangPhoto = str(root["YANG_PHOTO"]) ?? ""
+        resLabel = decode([String: String].self, root["RES"]) ?? [:]
+        catLabel = decode([String: String].self, root["CAT"]) ?? [:]
+    }
+
+    private static let stampParser: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    // MARK: - 远端刷新
+
+    /// 后台比对远端体育数据：比手上的新才替换，并广播让体育面板重建
+    /// - Parameter force: 手动点刷新时传 true，不受 10 分钟节流限制
+    func refreshRemote(force: Bool = false) {
+        guard !isRefreshingRemote else { return }
+        if !force, Date().timeIntervalSince(lastRemoteAttempt) < 10 * 60 { return }
+        isRefreshingRemote = true
+        lastRemoteAttempt = Date()
+        Task { @MainActor in
+            defer { self.isRefreshingRemote = false }
+            var bestRoot: [String: JSONValue]?
+            var bestStamp = self.newsStamp
+            await withTaskGroup(of: Data.self) { group in
+                for url in DataStore.remoteURLs {
+                    group.addTask { await DataStore.download(url) ?? Data() }
+                }
+                for await data in group where !data.isEmpty {
+                    guard let root = try? JSONDecoder().decode([String: JSONValue].self, from: data)
+                    else { continue }
+                    let stamp = DataStore.latestNewsDate(in: root)
+                    if stamp > bestStamp {
+                        bestStamp = stamp
+                        bestRoot = root
+                    }
+                }
+            }
+            guard let root = bestRoot else { return }
+            self.apply(root: root)
+            NotificationCenter.default.post(name: .sportDataUpdated, object: nil)
+            NSLog("✓ 体育数据已更新到 %@", DateParsing.stamp.string(from: bestStamp))
+        }
+    }
+
+    /// 数据包里的最新体育消息日期（不落库，只用来比新旧）
+    private static func latestNewsDate(in root: [String: JSONValue]) -> Date {
+        guard let v = root["NEWS"],
+              let data = try? JSONSerialization.data(withJSONObject: v.any, options: .fragmentsAllowed),
+              let list = try? JSONDecoder().decode([News].self, from: data) else { return .distantPast }
+        return list.compactMap { $0.date.flatMap(stampParser.date(from:)) }.max() ?? .distantPast
+    }
+
+    /// 单个地址拉数据：带时间戳 + 禁用缓存，失败返回 nil
+    private nonisolated static func download(_ urlString: String) async -> Data? {
+        let sep = urlString.contains("?") ? "&" : "?"
+        guard let url = URL(string: urlString + sep + "t=\(Int(Date().timeIntervalSince1970))") else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         do {
-            let root = try JSONDecoder().decode([String: JSONValue].self, from: data)
-            matches = decode([Match].self, root["RAW_DATA"]) ?? []
-            // 体育消息只留最近两个月：12 月时删掉 10 月及更早，1 月时删掉 11 月及更早
-            news = (decode([News].self, root["NEWS"]) ?? []).filter { Self.inRetention($0.date) }
-            ppEvents = decode([PpEvent].self, root["PP_CAL"]) ?? []
-            ranks = decode([Rank].self, root["RANKS"]) ?? []
-            squads = decode([String: Squad].self, root["SQUADS"]) ?? [:]
-            ppRankEvents = decode([PpRankEvent].self, root["PP_RANKS"]) ?? []
-            yangSched = decode([YangSchedule].self, root["YANG_SCHED"]) ?? []
-            boxScores = decode([String: BoxScore].self, root["BOXSCORES"]) ?? [:]
-            boxPM = decode([String: BoxPM].self, root["BOXPM"]) ?? [:]
-            ppGroups = decode([String: PpGroup].self, root["PP_GROUPS"]) ?? [:]
-            ppRankAsof = str(root["PP_RANK_ASOF"]) ?? ""
-            cnFlag = str(root["CN_FLAG"]) ?? "🇨🇳"
-            flagCodes = decode([String: String].self, root["FLAGS"]) ?? [:]
-            flagAlias = decode([String: String].self, root["FLAG_ALIAS"]) ?? [:]
-            yangPhoto = str(root["YANG_PHOTO"]) ?? ""
-            resLabel = decode([String: String].self, root["RES"]) ?? [:]
-            catLabel = decode([String: String].self, root["CAT"]) ?? [:]
+            let (data, resp) = try await URLSession.shared.data(for: request)
+            guard (resp as? HTTPURLResponse)?.statusCode ?? 200 == 200, data.count > 1024 else { return nil }
+            return data
         } catch {
-            NSLog("✗ 解码 data.json 失败：\(error)")
+            return nil
         }
     }
 
