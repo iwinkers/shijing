@@ -48,7 +48,11 @@ enum SportList {
 class SportRowView: NSView {
     var onClick: (() -> Void)?
 
-    init(title: String, summary: String?, meta: String?, titleLines: Int = 2, bodyLines: Int = 2) {
+    /// 右侧配图尺寸（有图时文字列自动让出这块宽度）
+    private var thumbWidth: CGFloat = 0
+
+    init(title: String, summary: String?, meta: String?, titleLines: Int = 2, bodyLines: Int = 2,
+         imageURL: String? = nil, imageSize: NSSize = NSSize(width: 104, height: 70)) {
         super.init(frame: .zero)
         wantsLayer = true
 
@@ -57,7 +61,42 @@ class SportRowView: NSView {
         stack.alignment = .leading
         stack.spacing = SportStyle.rowSpacing
         stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
+
+        let root = NSStackView()
+        root.orientation = .horizontal
+        root.alignment = .top
+        root.spacing = 12
+        root.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(root)
+        root.addArrangedSubview(stack)
+        stack.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        stack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        if let imageURL, let url = URL(string: imageURL), !imageURL.isEmpty, url.scheme != nil {
+            let box = NSView()
+            box.wantsLayer = true
+            box.layer?.cornerRadius = 8
+            box.layer?.masksToBounds = true
+            box.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.2).cgColor
+            box.translatesAutoresizingMaskIntoConstraints = false
+            let iv = AsyncImageView()
+            iv.translatesAutoresizingMaskIntoConstraints = false
+            iv.imageScaling = .scaleAxesIndependently
+            iv.fillSize = imageSize
+            iv.load(urlString: imageURL, maxPixel: max(imageSize.width, imageSize.height) * 3)
+            box.addSubview(iv)
+            NSLayoutConstraint.activate([
+                iv.leadingAnchor.constraint(equalTo: box.leadingAnchor),
+                iv.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+                iv.topAnchor.constraint(equalTo: box.topAnchor),
+                iv.bottomAnchor.constraint(equalTo: box.bottomAnchor),
+                box.widthAnchor.constraint(equalToConstant: imageSize.width),
+                box.heightAnchor.constraint(equalToConstant: imageSize.height),
+            ])
+            root.addArrangedSubview(box)
+            box.setContentHuggingPriority(.required, for: .horizontal)
+            thumbWidth = imageSize.width + root.spacing
+        }
 
         let titleLabel = UI.label(text: title, font: SportStyle.title, lines: titleLines)
         stack.addArrangedSubview(titleLabel)
@@ -75,10 +114,10 @@ class SportRowView: NSView {
         }
 
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SportStyle.inset),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SportStyle.inset),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 10),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            root.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SportStyle.inset),
+            root.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SportStyle.inset),
+            root.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            root.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
         ])
 
         titleLabelRef = titleLabel
@@ -100,7 +139,7 @@ class SportRowView: NSView {
     /// 让标签按真实宽度换行/截断，避免沿用默认宽度导致行高估多、摘要铺成好几行
     override func layout() {
         super.layout()
-        let w = max(160, bounds.width - SportStyle.inset * 2)
+        let w = max(160, bounds.width - SportStyle.inset * 2 - thumbWidth)
         var changed = false
         for l in labels where abs(l.preferredMaxLayoutWidth - w) > 1 {
             l.preferredMaxLayoutWidth = w

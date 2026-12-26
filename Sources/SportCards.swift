@@ -252,7 +252,9 @@ final class NewsCardView: SportRowView {
         }
         let summary = SportText.clip(rest, hero ? 150 : 100)
         let meta = SportText.join(news.cat, UI.dateLabel(news.date), news.src)
-        super.init(title: shortTitle, summary: summary, meta: meta)
+        super.init(title: shortTitle, summary: summary, meta: meta,
+                   imageURL: news.img,
+                   imageSize: hero ? NSSize(width: 132, height: 90) : NSSize(width: 104, height: 70))
         onClick = onTap
     }
     required init?(coder: NSCoder) { fatalError() }

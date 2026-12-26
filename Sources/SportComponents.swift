@@ -13,6 +13,8 @@ final class AsyncImageView: NSImageView {
     private var watching = false
     private var maxPixel: CGFloat = 480
     var onLoad: ((NSImage?) -> Void)?
+    /// 设为某个尺寸时，把图按「填满」方式居中裁剪成该尺寸（列表缩略图不再留灰边）
+    var fillSize: NSSize?
 
     func load(urlString: String?, maxPixel: CGFloat = 480) {
         self.maxPixel = maxPixel
@@ -22,7 +24,7 @@ final class AsyncImageView: NSImageView {
         let key = urlString as NSString
         currentKey = key
         if let cached = Self.cache.object(forKey: key) {
-            image = cached
+            image = fillSize.map { Self.filled(cached, to: $0) } ?? cached
             started = true
             return
         }
@@ -80,10 +82,45 @@ final class AsyncImageView: NSImageView {
             if let img { Self.cache.setObject(img, forKey: key) }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.currentKey == key else { return }
-                self.image = img
-                self.onLoad?(img)
+                let shown: NSImage? = {
+                    guard let img else { return nil }
+                    guard let s = self.fillSize else { return img }
+                    return Self.filled(img, to: s)
+                }()
+                self.image = shown
+                self.onLoad?(shown)
             }
         }
+    }
+
+    /// 等比放大到铺满目标框后居中裁掉多余部分（相当于 aspectFill）
+    private static func filled(_ img: NSImage, to size: NSSize) -> NSImage {
+        guard size.width > 0, size.height > 0, img.size.width > 0, img.size.height > 0 else { return img }
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
+                                        pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                                        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return img }
+        rep.size = size
+        let dstAspect = size.width / size.height
+        let srcAspect = img.size.width / img.size.height
+        var src = NSRect(origin: .zero, size: img.size)
+        if srcAspect > dstAspect {
+            let w = img.size.height * dstAspect
+            src = NSRect(x: (img.size.width - w) / 2, y: 0, width: w, height: img.size.height)
+        } else if srcAspect < dstAspect {
+            let h = img.size.width / dstAspect
+            src = NSRect(x: 0, y: (img.size.height - h) / 2, width: img.size.width, height: h)
+        }
+        NSGraphicsContext.saveGraphicsState()
+        if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.current = ctx
+            img.draw(in: NSRect(origin: .zero, size: size), from: src, operation: .copy, fraction: 1)
+            ctx.flushGraphics()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let out = NSImage(size: size)
+        out.addRepresentation(rep)
+        return out
     }
 
     /// 按最大边缩图，避免把原图整张解码到内存
