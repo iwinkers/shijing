@@ -233,6 +233,7 @@ final class GlassChipsBar: NSView {
     private var animatePill = false
     private var pillReady = false
     private weak var padView: NSView?
+    private weak var trackView: NSView?
 
     init(titles: [String], selected: Int = 0) {
         self.titles = titles
@@ -290,56 +291,38 @@ final class GlassChipsBar: NSView {
 
         let host: NSView
         let radius = (chipHeight + inset * 2) / 2
-        if #available(macOS 26.0, *) {
-            let g = NSGlassEffectView()
-            g.cornerRadius = radius
-            g.style = .regular
-            g.tintColor = NSColor.white.withAlphaComponent(0.06)
-            g.contentView = pad
-            host = g
-        } else {
-            let v = NSVisualEffectView()
-            v.material = .menu
-            v.blendingMode = .withinWindow
-            v.state = .active
-            v.wantsLayer = true
-            v.layer?.cornerRadius = (chipHeight + inset * 2) / 2
-            v.layer?.masksToBounds = true
-            v.addSubview(pad)
-            NSLayoutConstraint.activate([
-                pad.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-                pad.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-                pad.topAnchor.constraint(equalTo: v.topAnchor),
-                pad.bottomAnchor.constraint(equalTo: v.bottomAnchor),
-            ])
-            host = v
-        }
+        // 平铺的胶囊轨道：不是浮在内容上的抽屉，只留半透明白底和一圈细边
+        let track = NSView()
+        track.wantsLayer = true
+        track.layer?.cornerRadius = radius
+        track.layer?.borderWidth = 0.5
+        track.translatesAutoresizingMaskIntoConstraints = false
+        track.addSubview(pad)
+        NSLayoutConstraint.activate([
+            pad.leadingAnchor.constraint(equalTo: track.leadingAnchor),
+            pad.trailingAnchor.constraint(equalTo: track.trailingAnchor),
+            pad.topAnchor.constraint(equalTo: track.topAnchor),
+            pad.bottomAnchor.constraint(equalTo: track.bottomAnchor),
+        ])
+        trackView = track
+        host = track
         host.translatesAutoresizingMaskIntoConstraints = false
         addSubview(host)
 
-        // 高光层压在玻璃之上，让胶囊看起来有厚度、有反光
-        let sheen = GlassSheenView()
-        sheen.radius = radius
-        sheen.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(sheen)
-
-        // 外层柔和投影，玻璃条从内容里「浮」起来
+        // 只给轨道一层极浅的投影，别做「浮起来的抽屉」
         wantsLayer = true
         layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.28
-        layer?.shadowRadius = 10
-        layer?.shadowOffset = CGSize(width: 0, height: -2)
+        layer?.shadowOpacity = 0.06
+        layer?.shadowRadius = 5
+        layer?.shadowOffset = CGSize(width: 0, height: -1)
 
         NSLayoutConstraint.activate([
             host.leadingAnchor.constraint(equalTo: leadingAnchor),
             host.trailingAnchor.constraint(equalTo: trailingAnchor),
             host.topAnchor.constraint(equalTo: topAnchor),
             host.bottomAnchor.constraint(equalTo: bottomAnchor),
-            sheen.leadingAnchor.constraint(equalTo: leadingAnchor),
-            sheen.trailingAnchor.constraint(equalTo: trailingAnchor),
-            sheen.topAnchor.constraint(equalTo: topAnchor),
-            sheen.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+        applyTrackColors()
         applySelection()
     }
 
@@ -369,8 +352,8 @@ final class GlassChipsBar: NSView {
         pillLayer.backgroundColor = NSColor.clear.cgColor
         // 微微的投影，让药丸像一片浮在玻璃上的薄片
         pillLayer.shadowColor = NSColor.black.cgColor
-        pillLayer.shadowOpacity = 0.20
-        pillLayer.shadowRadius = 4
+        pillLayer.shadowOpacity = 0.14
+        pillLayer.shadowRadius = 3
         pillLayer.shadowOffset = CGSize(width: 0, height: -1)
         pillLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         pillLayer.bounds = CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -380,14 +363,14 @@ final class GlassChipsBar: NSView {
         pillBody.cornerRadius = pillRadius
         pillBody.masksToBounds = true
         pillBody.borderWidth = 1
-        pillBody.backgroundColor = NSColor.white.withAlphaComponent(0.24).cgColor
-        pillBody.borderColor = NSColor.white.withAlphaComponent(0.45).cgColor
+        pillBody.backgroundColor = NSColor.white.cgColor
+        pillBody.borderColor = NSColor.black.withAlphaComponent(0.10).cgColor
         pillBody.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         pillLayer.addSublayer(pillBody)
 
         pillSheen.colors = [
-            NSColor.white.withAlphaComponent(0.34).cgColor,
             NSColor.white.withAlphaComponent(0.10).cgColor,
+            NSColor.white.withAlphaComponent(0.0).cgColor,
             NSColor.white.withAlphaComponent(0.0).cgColor,
         ]
         pillSheen.locations = [0, 0.55, 1]
@@ -475,12 +458,24 @@ final class GlassChipsBar: NSView {
         invalidateIntrinsicContentSize()
     }
 
+    /// 轨道淡白底 + 一圈细边；深色下换成淡白描边，别发光
+    private func applyTrackColors() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        trackView?.layer?.backgroundColor = (dark ? NSColor.white.withAlphaComponent(0.07)
+                                                     : NSColor.white.withAlphaComponent(0.82)).cgColor
+        trackView?.layer?.borderColor = (dark ? NSColor.white.withAlphaComponent(0.13)
+                                                : NSColor.black.withAlphaComponent(0.09)).cgColor
+        layer?.shadowOpacity = dark ? 0.16 : 0.06
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        pillBody.backgroundColor = NSColor.white.withAlphaComponent(dark ? 0.24 : 0.60).cgColor
-        pillBody.borderColor = NSColor.white.withAlphaComponent(dark ? 0.45 : 0.95).cgColor
-        pillLayer.shadowOpacity = dark ? 0.20 : 0.10
+        pillBody.backgroundColor = dark ? NSColor.white.withAlphaComponent(0.18).cgColor : NSColor.white.cgColor
+        pillBody.borderColor = (dark ? NSColor.white.withAlphaComponent(0.20)
+                                     : NSColor.black.withAlphaComponent(0.10)).cgColor
+        pillLayer.shadowOpacity = dark ? 0.30 : 0.14
+        applyTrackColors()
         applySelection()
     }
 }
