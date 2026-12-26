@@ -98,7 +98,7 @@ final class NewsPanel: NSView, GrowableSportPanel {
 
         let seg = GlassChipsBar(titles: cats, selected: 0)
         seg.onSelect = { [weak self] i in self?.chipChanged(i) }
-        root.addArrangedSubview(seg)
+        centerChips(seg, in: root)
 
         list.orientation = .vertical
         list.alignment = .leading
@@ -307,7 +307,7 @@ final class SchedulePanel: NSView, GrowableSportPanel {
             let seg = GlassChipsBar(titles: keys.compactMap { DataStore.shared.squads[$0]?.name.map { $0 + "名单" } },
                                     selected: keys.firstIndex(of: squadKey ?? "") ?? 0)
             seg.onSelect = { [weak self] i in self?.squadChanged(i) }
-            sqBox.addArrangedSubview(seg)
+            centerChips(seg, in: sqBox)
         }
         if let key = squadKey, let sq = DataStore.shared.squads[key] {
             sqBox.addArrangedSubview(SquadView(squad: sq))
@@ -354,7 +354,7 @@ final class PpPanel: NSView, GrowableSportPanel {
         ])
         let seg = GlassChipsBar(titles: groups.map { $0.name }, selected: 0)
         seg.onSelect = { [weak self] i in self?.groupChanged(i) }
-        root.addArrangedSubview(seg)
+        centerChips(seg, in: root)
         list.orientation = .vertical; list.alignment = .leading; list.spacing = 0
         root.addArrangedSubview(list)
         list.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
@@ -492,7 +492,7 @@ final class RankPanel: NSView {
         }
         let seg = GlassChipsBar(titles: pp.map { $0.name ?? "" }, selected: 0)
         seg.onSelect = { [weak self] i in self?.ppChanged(i) }
-        ppBox.addArrangedSubview(seg)
+        centerChips(seg, in: ppBox)
         let panel = NSStackView(); panel.orientation = .vertical; panel.alignment = .leading; panel.spacing = 0
         ppBox.addArrangedSubview(panel)
         panel.widthAnchor.constraint(equalTo: ppBox.widthAnchor).isActive = true
@@ -533,4 +533,19 @@ final class RankPanel: NSView {
             addRow(panel, SportRowView(title: title, summary: sub, meta: nil), last: i == list.count - 1)
         }
     }
+}
+
+/// 面板顶部的分段胶囊一律水平居中：外包一层占满整行的容器，和下方卡片列同一条轴线
+func centerChips(_ seg: GlassChipsBar, in parent: NSStackView) {
+    let box = NSView()
+    box.translatesAutoresizingMaskIntoConstraints = false
+    seg.translatesAutoresizingMaskIntoConstraints = false
+    box.addSubview(seg)
+    parent.addArrangedSubview(box)
+    NSLayoutConstraint.activate([
+        box.widthAnchor.constraint(equalTo: parent.widthAnchor),
+        seg.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+        seg.topAnchor.constraint(equalTo: box.topAnchor),
+        seg.bottomAnchor.constraint(equalTo: box.bottomAnchor),
+    ])
 }
