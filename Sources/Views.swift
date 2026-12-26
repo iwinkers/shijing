@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.71"
+    static let appVersion = "1.72"
 }
 
 // MARK: - 根视图
@@ -162,8 +162,6 @@ struct SidebarView: View {
 
     @ObservedObject private var rss = RSSStore.shared
     @State private var showRSSSheet = false
-    /// 体育数据换新后 ticking 一下，让底部「更新至」跟着重算
-    @State private var sportTick = 0
 
     private var counts: [String: Int] { store.unreadCounts }
 
@@ -172,9 +170,6 @@ struct SidebarView: View {
             BrandHeader()
             searchField
                 .padding(.horizontal, 12)
-            freshnessFooter
-                .padding(.horizontal, 12)
-                .padding(.top, 2)
                 .padding(.bottom, 8)
             sidebarList
         }
@@ -186,9 +181,6 @@ struct SidebarView: View {
         .onReceive(NotificationCenter.default.publisher(for: .focusSidebarSearch)) { _ in
             searchFocused = true
         }
-        .onReceive(NotificationCenter.default.publisher(for: .sportDataUpdated)) { _ in
-            sportTick += 1
-        }
         .onAppear {
             // 启动时把键盘焦点直接给搜索框，版本号等纯展示控件不再被系统画焦点框
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -197,50 +189,6 @@ struct SidebarView: View {
         }
     }
 
-    /// 搜索框下面一行：新闻与体育各更新到哪天，点一下两个都立即刷新
-    private var freshnessFooter: some View {
-        Button {
-            store.syncFromURL()
-            DataStore.shared.refreshRemote(force: true)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 12.5, weight: .medium))
-                Text(freshnessText)
-                    .font(.system(size: 12.5, weight: .regular))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(freshnessHelp)
-        .accessibilityLabel(freshnessHelp)
-    }
-
-    private var freshnessText: String {
-        _ = sportTick
-        func short(_ d: Date?) -> String {
-            guard let d else { return "—" }
-            return DateParsing.shortDay.string(from: d)
-        }
-        return "新闻 \(short(store.freshestDate)) · 体育 \(short(DataStore.shared.newsStamp))"
-    }
-
-    private var freshnessHelp: String {
-        _ = sportTick
-        func full(_ d: Date?) -> String {
-            guard let d else { return "暂无内容" }
-            return DateParsing.fullLabel.string(from: d)
-        }
-        return "新闻 \(full(store.freshestDate))；体育 \(full(DataStore.shared.newsStamp))。点击立即刷新"
-    }
-
-    /// 列表单独一层：品牌区不再挂在滚动视图的 safeAreaInset 上，
-    /// 避免列表出现滚动条 / 切页时把品牌区和红绿灯的间距带偏（与应用搭一致）。
     private var sidebarList: some View {
         List(selection: $selection) {
             Section {
@@ -885,6 +833,20 @@ struct SyncSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var urlText = ""
     @State private var autoSync = NewsStore.shared.autoSyncEnabled
+    /// 体育数据换新后 ticking 一下，让「体育更新至」跟着重算
+    @State private var sportTick = 0
+
+    private var newsFreshText: String {
+        guard let d = store.freshestDate else { return "暂无内容" }
+        return DateParsing.fullLabel.string(from: d)
+    }
+
+    private var sportFreshText: String {
+        _ = sportTick
+        let d = DataStore.shared.newsStamp
+        guard d > Date(timeIntervalSince1970: 0) else { return "暂无内容" }
+        return DateParsing.fullLabel.string(from: d)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -926,6 +888,26 @@ struct SyncSheet: View {
                     .padding(.vertical, 2)
                 } header: {
                     Text("外观")
+                }
+                Section {
+                    LabeledContent("新闻更新至", value: newsFreshText)
+                    LabeledContent("体育更新至", value: sportFreshText)
+                    HStack {
+                        Spacer()
+                        Button("立即刷新") {
+                            store.syncFromURL()
+                            DataStore.shared.refreshRemote(force: true)
+                        }
+                        .controlSize(.small)
+                    }
+                    Text(store.status.isEmpty ? "点「立即刷新」检查一次新内容。" : store.status)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } header: {
+                    Text("数据更新")
+                } footer: {
+                    Text("新闻和体育各自显示库里最新的一天。「立即刷新」会把新闻云数据源和体育数据都重新拉一遍，不用再回侧栏点。")
                 }
                 Section {
                     TextField("同步源地址", text: $urlText,
@@ -983,7 +965,10 @@ struct SyncSheet: View {
             }
             .padding(12)
         }
-        .frame(width: 480, height: 676)
+        .frame(width: 480, height: 792)
+        .onReceive(NotificationCenter.default.publisher(for: .sportDataUpdated)) { _ in
+            sportTick += 1
+        }
         .onAppear { urlText = store.syncURL }
     }
 }
