@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.67"
+    static let appVersion = "1.68"
 }
 
 // MARK: - 根视图
@@ -931,7 +931,7 @@ struct SyncSheet: View {
             }
             .padding(12)
         }
-        .frame(width: 480, height: 476)
+        .frame(width: 480, height: 604)
         .onAppear { urlText = store.syncURL }
     }
 }
