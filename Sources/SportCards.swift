@@ -279,6 +279,19 @@ final class PpCardView: SportRowView {
 
 // MARK: - 乒乓球赛程卡（参照足/篮赛程卡：左日期块、中赛事信息、右状态与赛期）
 
+/// 乒乓球数据里的 acc 是赛事配色（#RRGGBB），只当颜色用，不要当文字显示
+enum PpAccent {
+    static func color(_ hex: String?) -> NSColor? {
+        guard let hex, hex.hasPrefix("#"), hex.count == 7 else { return nil }
+        let body = String(hex.dropFirst())
+        guard let v = UInt32(body, radix: 16) else { return nil }
+        return NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255,
+                       green: CGFloat((v >> 8) & 0xFF) / 255,
+                       blue: CGFloat(v & 0xFF) / 255,
+                       alpha: 1)
+    }
+}
+
 final class PpScheduleCardView: NSView {
     private let model: PpEvent
     private var onClick: (() -> Void)?
@@ -322,6 +335,8 @@ final class PpScheduleCardView: NSView {
 
         let st = DataStore.ppStatus(pp)
         let live = st.label == "进行中"
+        // 赛事配色（WTT 各级别在网页版各有主色），用来做日期块和标签的底色
+        let accent = PpAccent.color(pp.acc) ?? .controlAccentColor
 
         // 左：开赛日期块（跨天赛事再标一行「至 x/x」）
         let (md, wk) = UI.splitDate(pp.start)
@@ -329,14 +344,14 @@ final class PpScheduleCardView: NSView {
         let dateBox = NSView()
         dateBox.wantsLayer = true
         dateBox.layer?.cornerRadius = 10
-        dateBox.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor
+        dateBox.layer?.backgroundColor = accent.withAlphaComponent(0.18).cgColor
         dateBox.translatesAutoresizingMaskIntoConstraints = false
         let dateStack = NSStackView()
         dateStack.orientation = .vertical
         dateStack.alignment = .centerX
         dateStack.spacing = 1
         dateStack.translatesAutoresizingMaskIntoConstraints = false
-        dateStack.addArrangedSubview(UI.label(text: md, font: .systemFont(ofSize: 17, weight: .semibold), color: .controlAccentColor, alignment: .center))
+        dateStack.addArrangedSubview(UI.label(text: md, font: .systemFont(ofSize: 17, weight: .semibold), color: .labelColor, alignment: .center))
         dateStack.addArrangedSubview(UI.label(text: wk, font: .systemFont(ofSize: 10.5), color: .secondaryLabelColor, alignment: .center))
         if !emd.isEmpty, emd != md {
             dateStack.addArrangedSubview(UI.label(text: "至 " + emd, font: .systemFont(ofSize: 9.5), color: .tertiaryLabelColor, alignment: .center))
@@ -357,13 +372,10 @@ final class PpScheduleCardView: NSView {
         tagRow.alignment = .centerY
         tagRow.spacing = 6
         tagRow.addArrangedSubview(UI.badge(text: "乒乓球",
-                                          color: .controlAccentColor,
-                                          bg: NSColor.controlAccentColor.withAlphaComponent(0.16)))
+                                          color: .labelColor,
+                                          bg: accent.withAlphaComponent(0.22)))
         if !group.isEmpty {
             tagRow.addArrangedSubview(UI.label(text: group, font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, lines: 1))
-        }
-        if let acc = pp.acc, !acc.isEmpty {
-            tagRow.addArrangedSubview(UI.label(text: acc, font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor, lines: 1))
         }
 
         let titleLabel = UI.label(text: pp.name ?? "", font: .systemFont(ofSize: 15, weight: .semibold), lines: 2)
