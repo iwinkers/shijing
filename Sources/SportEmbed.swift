@@ -34,6 +34,8 @@ final class SportPanelHost: NSView {
     private var currentKey: String?
     /// 持有详情弹层，避免被释放
     private var sheets: [NSWindowController] = []
+    /// 后台预热版本号：切栏目后先把其它栏目悄悄建好，下次点就秒开
+    private var preheatToken = 0
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -94,8 +96,16 @@ final class SportPanelHost: NSView {
         }
     }
 
+    private var resizeWork: DispatchWorkItem?
     @objc private func clipResized() {
-        container?.relayout(width: scroll.contentSize.width)
+        // 拖窗口时 frameDidChange 会连发，合并成一次重排，避免连续量高度把界面拖卡
+        resizeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.container?.relayout(width: self.scroll.contentSize.width)
+        }
+        resizeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03, execute: work)
     }
 
     /// 面板内部换了内容（切分类、换名单）后重算高度
@@ -127,6 +137,7 @@ final class SportPanelHost: NSView {
             currentPanel?.removeFromSuperview()
             currentPanel = cached
             container.restorePanel(cached)
+            schedulePreheat()
             return
         }
 
@@ -141,6 +152,28 @@ final class SportPanelHost: NSView {
             guard self.pendingKey == key else { return }
             self.currentPanel = panel
             self.container.setPanel(panel)
+            self.schedulePreheat()
+        }
+    }
+
+    /// 当前栏目铺好之后，隔一小段空闲时间把还没建过的栏目挨个预热：
+    /// 真点过去时直接命中缓存，不用在主线程现建（切栏目卡顿主要来自这里）
+    private func schedulePreheat() {
+        preheatToken += 1
+        let token = preheatToken
+        let pending = SportNav.items.map { $0.key }
+            .filter { $0 != currentKey && panelCache[$0] == nil }
+        guard !pending.isEmpty else { return }
+        var delay = 0.45
+        for key in pending {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.preheatToken == token, self.panelCache[key] == nil else { return }
+                guard let win = self.window, win.isVisible, win.occlusionState.contains(.visible) else { return }
+                let panel = self.makePanel(for: key)
+                self.panelCache[key] = panel
+                DispatchQueue.main.async { self.container.warm(panel) }
+            }
+            delay += 0.3
         }
     }
 
@@ -220,13 +253,26 @@ final class PanelContainer: NSView {
         v.translatesAutoresizingMaskIntoConstraints = true
         addSubview(v)
         let w = max(bounds.width - inset * 2, 320)
-        if lastHeight > 0, abs(lastWidth - bounds.width) < 0.5, abs(v.frame.width - w) < 0.5 {
-            v.frame = NSRect(x: inset, y: 20, width: w, height: max(v.frame.height, 10))
-            setFrameSize(NSSize(width: lastWidth, height: lastHeight))
+        // 命中缓存：宽度没变就直接按它自己量好的高度挂回去（以前这里错用了上一个面板的容器高度）
+        if abs(v.frame.width - w) < 0.5, v.frame.height > 10, bounds.width > 0 {
+            v.frame = NSRect(x: inset, y: 20, width: w, height: v.frame.height)
+            lastWidth = bounds.width
+            lastHeight = v.frame.height + 48
+            setFrameSize(NSSize(width: bounds.width, height: lastHeight))
             return
         }
         lastWidth = 0
         relayout(width: bounds.width)
+    }
+
+    /// 后台预热：把面板按当前可视宽度先量一遍高度，真切换时 restorePanel 直接命中
+    func warm(_ v: NSView) {
+        guard bounds.width > 0 else { return }
+        let w = max(bounds.width - inset * 2, 320)
+        v.translatesAutoresizingMaskIntoConstraints = true
+        v.frame = NSRect(x: inset, y: 20, width: w, height: max(v.frame.height, 10))
+        v.layoutSubtreeIfNeeded()
+        v.frame = NSRect(x: inset, y: 20, width: w, height: max(v.fittingSize.height, 10))
     }
 
     func relayout(width: CGFloat) {

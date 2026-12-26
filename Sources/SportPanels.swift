@@ -4,6 +4,14 @@ import AppKit
 // 最新消息有 160+ 条，一次性全建会让切换栏目/滚动很卡：
 // 先铺一屏左右（batch 行），滚动到接近底部再补下一批。
 
+/// 赛程类面板先铺一批、滚到底再补的分批节点（避免一次建几百张卡片拖慢切栏目）
+private enum SportListNode {
+    case header(String, Int, String?)
+    case gap(CGFloat)
+    case match(Match)
+    case pp(PpEvent)
+}
+
 enum SportNode {
     case day(String)      // 原始日期串（yyyy-MM-dd）
     case news(News)
@@ -166,12 +174,17 @@ final class NewsPanel: NSView, GrowableSportPanel {
 
 // MARK: - 赛程面板（足/篮/U）
 
-final class SchedulePanel: NSView {
+final class SchedulePanel: NSView, GrowableSportPanel {
     private let nav: String
     private let onOpen: (Match) -> Void
     private let root = NSStackView()
     private let list = NSStackView()
     private var squadKey: String?
+    /// 分批渲染状态：一次只铺 batch 张卡片，滚动接近底部再补
+    private var nodes: [SportListNode] = []
+    private var renderedCount = 0
+    private var batch = 10
+    private var squadDone = false
 
     init(nav: String, onOpen: @escaping (Match) -> Void) {
         self.nav = nav
@@ -225,27 +238,55 @@ final class SchedulePanel: NSView {
             ("即将开始", upcoming, "按时间顺序"),
             ("已结束", done, "点击卡片查看详情"),
         ]
+        // 足球/篮球赛程动辄上百场，一次性建全部卡片会让切换明显卡顿：
+        // 先把节点排好，只铺第一屏，滚动接近底部再补下一批（和最新消息同一套机制）
+        nodes = []
+        renderedCount = 0
+        batch = 10
+        squadDone = false
         var first = true
         for (title, items, hint) in sections where !items.isEmpty {
-            if !first {
-                let gap = NSView()
-                gap.translatesAutoresizingMaskIntoConstraints = false
-                gap.heightAnchor.constraint(equalToConstant: 12).isActive = true
-                list.addArrangedSubview(gap)
-            }
+            if !first { nodes.append(.gap(12)) }
             first = false
-            list.addFullWidth(sectionHeader(title, count: items.count, hint: hint))
+            nodes.append(.header(title, items.count, hint))
             for (i, m) in items.enumerated() {
-                list.addFullWidth(ScheduleCardView(match: m) { self.onOpen(m) })
-                if i < items.count - 1 {
-                    let gap = NSView()
-                    gap.translatesAutoresizingMaskIntoConstraints = false
-                    gap.heightAnchor.constraint(equalToConstant: 9).isActive = true
-                    list.addArrangedSubview(gap)
-                }
+                nodes.append(.match(m))
+                if i < items.count - 1 { nodes.append(.gap(9)) }
             }
         }
-        renderSquad()
+        appendBatch()
+    }
+
+    private func appendBatch() {
+        let end = min(renderedCount + batch, nodes.count)
+        guard renderedCount < end else { return }
+        for i in renderedCount..<end {
+            switch nodes[i] {
+            case .gap(let h):
+                let gap = NSView()
+                gap.translatesAutoresizingMaskIntoConstraints = false
+                gap.heightAnchor.constraint(equalToConstant: h).isActive = true
+                list.addArrangedSubview(gap)
+            case .header(let title, let count, let hint):
+                list.addFullWidth(sectionHeader(title, count: count, hint: hint))
+            case .match(let m):
+                list.addFullWidth(ScheduleCardView(match: m) { self.onOpen(m) })
+            case .pp:
+                break
+            }
+        }
+        renderedCount = end
+        batch = min(batch + 6, 36)
+        if renderedCount >= nodes.count, !squadDone {
+            squadDone = true
+            renderSquad()
+        }
+    }
+
+    func growIfNeeded() -> Bool {
+        guard renderedCount < nodes.count else { return false }
+        appendBatch()
+        return true
     }
 
     /// 分段标题：「即将开始 3 场」+ 右侧提示，与网页版赛程一致
@@ -311,11 +352,15 @@ final class SchedulePanel: NSView {
 
 // MARK: - 乒乓球面板
 
-final class PpPanel: NSView {
+final class PpPanel: NSView, GrowableSportPanel {
     private let onOpen: (PpEvent) -> Void
     private var group = "wtt"
     private let list = NSStackView()
     private let groups: [(key: String, name: String)] = [("wtt", "WTT"), ("majors", "三大赛"), ("asianall", "世青赛、亚洲赛事")]
+    /// 分批渲染状态（乒乓球赛事同样按段铺卡，先铺一屏再补）
+    private var nodes: [SportListNode] = []
+    private var renderedCount = 0
+    private var batch = 10
 
     init(onOpen: @escaping (PpEvent) -> Void) {
         self.onOpen = onOpen
@@ -377,26 +422,48 @@ final class PpPanel: NSView {
             ("即将开始", upcoming, "按开始日期顺序"),
             ("已结束", done, "最近的排最前"),
         ]
+        nodes = []
+        renderedCount = 0
+        batch = 10
         var first = true
         for (title, list_, hint) in sections where !list_.isEmpty {
-            if !first {
-                let gap = NSView()
-                gap.translatesAutoresizingMaskIntoConstraints = false
-                gap.heightAnchor.constraint(equalToConstant: 12).isActive = true
-                list.addArrangedSubview(gap)
-            }
+            if !first { nodes.append(.gap(12)) }
             first = false
-            list.addFullWidth(sectionHeader(title, count: list_.count, hint: hint))
+            nodes.append(.header(title, list_.count, hint))
             for (i, e) in list_.enumerated() {
-                list.addFullWidth(PpScheduleCardView(pp: e, group: groupName) { self.onOpen(e) })
-                if i < list_.count - 1 {
-                    let gap = NSView()
-                    gap.translatesAutoresizingMaskIntoConstraints = false
-                    gap.heightAnchor.constraint(equalToConstant: 9).isActive = true
-                    list.addArrangedSubview(gap)
-                }
+                nodes.append(.pp(e))
+                if i < list_.count - 1 { nodes.append(.gap(9)) }
             }
         }
+        appendBatch()
+    }
+
+    private func appendBatch() {
+        let end = min(renderedCount + batch, nodes.count)
+        guard renderedCount < end else { return }
+        for i in renderedCount..<end {
+            switch nodes[i] {
+            case .gap(let h):
+                let gap = NSView()
+                gap.translatesAutoresizingMaskIntoConstraints = false
+                gap.heightAnchor.constraint(equalToConstant: h).isActive = true
+                list.addArrangedSubview(gap)
+            case .header(let title, let count, let hint):
+                list.addFullWidth(sectionHeader(title, count: count, hint: hint))
+            case .pp(let e):
+                list.addFullWidth(PpScheduleCardView(pp: e, group: groupName) { self.onOpen(e) })
+            case .match:
+                break
+            }
+        }
+        renderedCount = end
+        batch = min(batch + 6, 36)
+    }
+
+    func growIfNeeded() -> Bool {
+        guard renderedCount < nodes.count else { return false }
+        appendBatch()
+        return true
     }
 
     /// 分段标题：「即将开始 3 项」+ 右侧提示
