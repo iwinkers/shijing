@@ -291,30 +291,7 @@ final class SchedulePanel: NSView, GrowableSportPanel {
 
     /// 分段标题：「即将开始 3 场」+ 右侧提示，与网页版赛程一致
     private func sectionHeader(_ title: String, count: Int, hint: String?) -> NSView {
-        let holder = NSView()
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.alignment = .firstBaseline
-        row.spacing = 6
-        row.translatesAutoresizingMaskIntoConstraints = false
-        holder.addSubview(row)
-
-        row.addArrangedSubview(UI.label(text: title, font: .systemFont(ofSize: 15, weight: .semibold)))
-        row.addArrangedSubview(UI.label(text: "\(count) 场", font: .systemFont(ofSize: 12), color: .tertiaryLabelColor))
-        if let hint, !hint.isEmpty {
-            let spacer = NSView()
-            spacer.translatesAutoresizingMaskIntoConstraints = false
-            spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
-            row.addArrangedSubview(spacer)
-            row.addArrangedSubview(UI.label(text: hint, font: .systemFont(ofSize: 11), color: .tertiaryLabelColor, alignment: .right))
-        }
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 2),
-            row.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -2),
-            row.topAnchor.constraint(equalTo: holder.topAnchor, constant: 10),
-            row.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -8),
-        ])
-        return holder
+        SportList.sectionHeader(title, count: count, unit: "场", hint: hint)
     }
 
     private func renderSquad() {
@@ -468,30 +445,7 @@ final class PpPanel: NSView, GrowableSportPanel {
 
     /// 分段标题：「即将开始 3 项」+ 右侧提示
     private func sectionHeader(_ title: String, count: Int, hint: String?) -> NSView {
-        let holder = NSView()
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.alignment = .firstBaseline
-        row.spacing = 6
-        row.translatesAutoresizingMaskIntoConstraints = false
-        holder.addSubview(row)
-
-        row.addArrangedSubview(UI.label(text: title, font: .systemFont(ofSize: 15, weight: .semibold)))
-        row.addArrangedSubview(UI.label(text: "\(count) 项", font: .systemFont(ofSize: 12), color: .tertiaryLabelColor))
-        if let hint, !hint.isEmpty {
-            let spacer = NSView()
-            spacer.translatesAutoresizingMaskIntoConstraints = false
-            spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
-            row.addArrangedSubview(spacer)
-            row.addArrangedSubview(UI.label(text: hint, font: .systemFont(ofSize: 11), color: .tertiaryLabelColor, alignment: .right))
-        }
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 2),
-            row.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -2),
-            row.topAnchor.constraint(equalTo: holder.topAnchor, constant: 10),
-            row.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -8),
-        ])
-        return holder
+        SportList.sectionHeader(title, count: count, unit: "项", hint: hint)
     }
 
     private func notifyHost() {

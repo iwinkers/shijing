@@ -6,7 +6,11 @@ enum SportStyle {
     static let title = NSFont.systemFont(ofSize: 15, weight: .semibold)
     static let summary = NSFont.systemFont(ofSize: 13)
     static let meta = NSFont.systemFont(ofSize: 12)
-    static let section = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+    /// 分段标题（日期头、「即将开始 / 已结束」等）统一一套字阶：
+    /// 标题 15 semibold，计数 12.5，右侧提示 12，全局只用这一处定义
+    static let section = NSFont.systemFont(ofSize: 15, weight: .semibold)
+    static let sectionCount = NSFont.systemFont(ofSize: 12.5)
+    static let sectionHint = NSFont.systemFont(ofSize: 12)
     static let inset: CGFloat = 4
     /// 最新消息每行的固定宽度：宽窗口下不再一路铺到栏尾，窄窗口自动收窄
     static let newsWidth: CGFloat = 640
@@ -30,6 +34,34 @@ enum SportList {
             label.trailingAnchor.constraint(lessThanOrEqualTo: holder.trailingAnchor, constant: -SportStyle.inset),
             label.topAnchor.constraint(equalTo: holder.topAnchor, constant: 10),
             label.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -2),
+        ])
+        return holder
+    }
+
+    /// 带计数与右侧提示的分段标题（即将开始 / 已结束 / 名单 …），与日期头共用同一套字阶
+    static func sectionHeader(_ title: String, count: Int, unit: String, hint: String?) -> NSView {
+        let holder = NSView()
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.alignment = .firstBaseline
+        row.spacing = 6
+        row.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(row)
+
+        row.addArrangedSubview(UI.label(text: title, font: SportStyle.section))
+        row.addArrangedSubview(UI.label(text: "\(count) \(unit)", font: SportStyle.sectionCount, color: .tertiaryLabelColor))
+        if let hint, !hint.isEmpty {
+            let spacer = NSView()
+            spacer.translatesAutoresizingMaskIntoConstraints = false
+            spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+            row.addArrangedSubview(spacer)
+            row.addArrangedSubview(UI.label(text: hint, font: SportStyle.sectionHint, color: .tertiaryLabelColor, alignment: .right))
+        }
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 2),
+            row.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -2),
+            row.topAnchor.constraint(equalTo: holder.topAnchor, constant: 10),
+            row.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -8),
         ])
         return holder
     }
