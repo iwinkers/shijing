@@ -127,15 +127,7 @@ struct SportNewsCard: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Theme.cardFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.cardStroke, lineWidth: 0.8)
-        )
-        .shadow(color: Theme.cardShadow, radius: 9, y: 3)
+        .modifier(GlassCard())
     }
 
     private var header: some View {
@@ -177,6 +169,7 @@ struct SportNewsCard: View {
                 } label: {
                     Label("查看来源", systemImage: "arrow.up.right")
                         .font(.system(size: 13, weight: .semibold))
+                        .modifier(GlassChip())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.accent)

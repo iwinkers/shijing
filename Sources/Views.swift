@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.74.7"
+    static let appVersion = "1.74.8"
 }
 
 // MARK: - 根视图
@@ -328,6 +328,46 @@ struct SidebarView: View {
             Capsule().strokeBorder(Theme.accent.opacity(searchFocused ? 0.55 : 0), lineWidth: 1.4)
         )
         .animation(.easeOut(duration: 0.12), value: searchFocused)
+    }
+}
+
+// MARK: - 原生玻璃卡片与玻璃小胶囊
+
+/// 卡片底：macOS 26 直接用系统液态玻璃，旧系统退回原来的材料卡片
+struct GlassCard: ViewModifier {
+    var corner: CGFloat = 14
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: .rect(cornerRadius: corner))
+        } else {
+            content
+                .background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(Theme.cardFill))
+                .overlay(
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .stroke(Theme.cardStroke, lineWidth: 0.8)
+                )
+                .shadow(color: Theme.cardShadow, radius: 9, y: 3)
+        }
+    }
+}
+
+/// 小胶囊按钮（展开全文 / 查看来源 这类）：原生液态玻璃，可点区域跟着玻璃走
+struct GlassChip: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            content
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Theme.tintFill))
+        }
     }
 }
 
