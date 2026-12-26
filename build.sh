@@ -19,12 +19,26 @@ echo "▸ 编译图标（Icon Composer 文档，含浅色/深色两套外观）"
 DEV="/Applications/Xcode.app/Contents/Developer"
 CAROUT="build/caricon"
 rm -rf "${CAROUT}" && mkdir -p "${CAROUT}"
-"$DEV/usr/bin/actool" "$(pwd)/AppIcon.icon" --compile "$(pwd)/${CAROUT}" \
+# 图标文档先复制到 /tmp 再编译：actool 直接读仓库里的 .icon 偶发 "Failed to create a catalog"，
+# 复制一份即可绕开；真的编不出来就退回 Resources/IconCache 里缓存的资源。
+ICONSTAGE="/tmp/shijing-iconstage"
+rm -rf "$ICONSTAGE" && mkdir -p "$ICONSTAGE"
+ditto "$(pwd)/AppIcon.icon" "$ICONSTAGE/AppIcon.icon"
+ICON_OK=0
+if "$DEV/usr/bin/actool" "$ICONSTAGE/AppIcon.icon" --compile "$(pwd)/${CAROUT}" \
   --output-format human-readable-text --notices --warnings --errors \
   --output-partial-info-plist "$(pwd)/${CAROUT}/p.plist" \
   --app-icon AppIcon --include-all-app-icons \
   --enable-on-demand-resources NO --development-region zh \
-  --target-device mac --minimum-deployment-target 26.0 --platform macosx
+  --target-device mac --minimum-deployment-target 26.0 --platform macosx && \
+   [ -f "${CAROUT}/Assets.car" ]; then
+  ICON_OK=1
+fi
+if [ "$ICON_OK" -eq 0 ]; then
+  echo "  ⚠︎ actool 没编出图标，改用 Resources/IconCache 里的缓存资源"
+  cp Resources/IconCache/Assets.car "${CAROUT}/Assets.car"
+  cp Resources/IconCache/AppIcon.icns "${CAROUT}/AppIcon.icns"
+fi
 
 echo "▸ 复制资源"
 cp Resources/seed.json "${BUNDLE}/Contents/Resources/seed.json"

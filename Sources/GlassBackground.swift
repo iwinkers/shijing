@@ -3,32 +3,96 @@ import AppKit
 
 /// 与应用搭一致的窗口玻璃底：底层是 NSVisualEffectView(.underWindowBackground)，
 /// 上面盖一层很淡的白，让整体色阶贴近应用搭那种「浅灰玻璃」，而不是纯白或深灰。
+/// 打开「窗口背景」开关后改为实色底，桌面里动的东西不再透进来。
 struct GlassBackground: NSViewRepresentable {
     var material: NSVisualEffectView.Material = .underWindowBackground
     /// 玻璃上叠加的白色比例（0＝只用系统材质，1＝纯白）
     var tint: CGFloat = 0.5
 
-    func makeNSView(context: Context) -> NSView {
-        let container = NSView()
-        container.wantsLayer = true
-        let fx = NSVisualEffectView()
-        fx.material = material
-        fx.blendingMode = .behindWindow
-        fx.state = .active
-        fx.autoresizingMask = [.width, .height]
-        fx.frame = container.bounds
-        container.addSubview(fx)
-        let tintView = NSView()
-        tintView.wantsLayer = true
-        tintView.layer?.backgroundColor = NSColor.white.withAlphaComponent(tint).cgColor
-        tintView.autoresizingMask = [.width, .height]
-        tintView.frame = container.bounds
-        container.addSubview(tintView)
-        return container
+    func makeNSView(context: Context) -> GlassHostView {
+        let v = GlassHostView()
+        v.material = material
+        v.tint = tint
+        return v
     }
 
-    func updateNSView(_ v: NSView, context: Context) {
-        v.subviews.first { $0 is NSVisualEffectView }.map { $0 as! NSVisualEffectView }.map { $0.material = material }
-        v.subviews.last?.layer?.backgroundColor = NSColor.white.withAlphaComponent(tint).cgColor
+    func updateNSView(_ v: GlassHostView, context: Context) {
+        v.material = material
+        v.tint = tint
+    }
+}
+
+/// 玻璃底的实际宿主：跟随「窗口背景」开关在毛玻璃与实色之间切换
+final class GlassHostView: NSView {
+    private let fx = NSVisualEffectView()
+    private let tintView = NSView()
+    private let solidView = SolidFillView()
+    private var token: NSObjectProtocol?
+
+    var material: NSVisualEffectView.Material = .underWindowBackground {
+        didSet { fx.material = material }
+    }
+    var tint: CGFloat = 0.5 {
+        didSet { tintView.layer?.backgroundColor = NSColor.white.withAlphaComponent(tint).cgColor }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+
+        solidView.autoresizingMask = [.width, .height]
+        solidView.frame = bounds
+        addSubview(solidView)
+
+        fx.blendingMode = .behindWindow
+        fx.state = .active
+        fx.material = material
+        fx.autoresizingMask = [.width, .height]
+        fx.frame = bounds
+        addSubview(fx)
+
+        tintView.wantsLayer = true
+        tintView.autoresizingMask = [.width, .height]
+        tintView.frame = bounds
+        tintView.layer?.backgroundColor = NSColor.white.withAlphaComponent(tint).cgColor
+        addSubview(tintView)
+
+        token = NotificationCenter.default.addObserver(forName: WindowStyle.didChange,
+                                                       object: nil,
+                                                       queue: .main) { [weak self] _ in
+            self?.applyMode()
+        }
+        applyMode()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    deinit {
+        if let token { NotificationCenter.default.removeObserver(token) }
+    }
+
+    override func layout() {
+        super.layout()
+        fx.frame = bounds
+        tintView.frame = bounds
+        solidView.frame = bounds
+    }
+
+    private func applyMode() {
+        let opaque = WindowStyle.shared.isOpaque
+        fx.isHidden = opaque
+        tintView.isHidden = opaque
+        solidView.isHidden = !opaque
+        solidView.needsDisplay = true
+    }
+}
+
+/// 实色底：用窗口底色直接绘制，跟随浅色/深色外观自动取色
+final class SolidFillView: NSView {
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
     }
 }

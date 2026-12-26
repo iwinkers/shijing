@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.66"
+    static let appVersion = "1.67"
 }
 
 // MARK: - 根视图
@@ -851,6 +851,7 @@ struct BlockView: View {
 struct SyncSheet: View {
     @EnvironmentObject private var store: NewsStore
     @ObservedObject private var cloud = CloudSync.shared
+    @ObservedObject private var appearance = WindowStyle.shared
     @Environment(\.dismiss) private var dismiss
     @State private var urlText = ""
     @State private var autoSync = NewsStore.shared.autoSyncEnabled
@@ -858,6 +859,22 @@ struct SyncSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
+                Section {
+                    Toggle(isOn: Binding(get: { appearance.isOpaque },
+                                        set: { appearance.isOpaque = $0 })) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("窗口背景")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("默认让侧栏透出桌面的毛玻璃。开启后整个窗口不透明，背景里动的东西不会透进来。")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .toggleStyle(.switch)
+                } header: {
+                    Text("外观")
+                }
                 Section {
                     TextField("同步源地址", text: $urlText,
                               prompt: Text("https://example.com/news.json"))
@@ -914,7 +931,7 @@ struct SyncSheet: View {
             }
             .padding(12)
         }
-        .frame(width: 480, height: 430)
+        .frame(width: 480, height: 476)
         .onAppear { urlText = store.syncURL }
     }
 }

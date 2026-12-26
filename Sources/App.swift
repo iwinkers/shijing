@@ -100,9 +100,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for window in NSApp.windows where window.canBecomeMain {
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
-            // 窗口本身透明，底色交给内容层的玻璃材质（与应用搭一致）
-            window.isOpaque = false
-            window.backgroundColor = .clear
+            // 默认窗口透明、底色交给内容层的玻璃材质；开了「窗口背景」不透明就一律实色
+            WindowStyle.apply(to: window)
             if !window.title.isEmpty { window.title = "" }
         }
     }
