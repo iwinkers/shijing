@@ -171,6 +171,8 @@ final class DataStore {
 
     /// 当前数据里最新一条体育消息的日期：远端内容比它新才值得替换
     private(set) var newsStamp: Date = .distantPast
+    /// 体育消息内容指纹（条数 + 标题摘要）：同一天又追加了新条目时，日期不变但指纹会变
+    private(set) var newsSignature: String = ""
     /// 远端体育数据地址：和新闻同一个仓库，体育内容更新只要换 data/sport.json，不必重新发版
     static let remoteURLs = [
         "https://ghproxy.net/https://raw.githubusercontent.com/iwinkers/shijing/main/data/sport.json",
@@ -204,6 +206,7 @@ final class DataStore {
         let allNews = decode([News].self, root["NEWS"]) ?? []
         news = allNews.filter { Self.inRetention($0.date) }
         newsStamp = allNews.compactMap { $0.date.flatMap(Self.stampParser.date(from:)) }.max() ?? .distantPast
+        newsSignature = Self.newsSignature(in: root)
         ppEvents = decode([PpEvent].self, root["PP_CAL"]) ?? []
         ranks = decode([Rank].self, root["RANKS"]) ?? []
         squads = decode([String: Squad].self, root["SQUADS"]) ?? [:]
@@ -242,6 +245,7 @@ final class DataStore {
             defer { self.isRefreshingRemote = false }
             var bestRoot: [String: JSONValue]?
             var bestStamp = self.newsStamp
+            let currentSignature = self.newsSignature
             await withTaskGroup(of: Data.self) { group in
                 for url in DataStore.remoteURLs {
                     group.addTask { await DataStore.download(url) ?? Data() }
@@ -250,7 +254,11 @@ final class DataStore {
                     guard let root = try? JSONDecoder().decode([String: JSONValue].self, from: data)
                     else { continue }
                     let stamp = DataStore.latestNewsDate(in: root)
-                    if stamp > bestStamp {
+                    // 日期更新，或同一天又追加了条目（指纹变了）都要替换，
+                    // 否则当天的新稿子会被「日期不比手上新」挡掉
+                    let sameDayButChanged = stamp == bestStamp && stamp > .distantPast
+                        && DataStore.newsSignature(in: root) != currentSignature
+                    if stamp > bestStamp || sameDayButChanged {
                         bestStamp = stamp
                         bestRoot = root
                     }
@@ -259,8 +267,19 @@ final class DataStore {
             guard let root = bestRoot else { return }
             self.apply(root: root)
             NotificationCenter.default.post(name: .sportDataUpdated, object: nil)
-            NSLog("✓ 体育数据已更新到 %@", DateParsing.stamp.string(from: bestStamp))
+            NSLog("✓ 体育数据已更新到 %@（%d 条）", DateParsing.stamp.string(from: bestStamp), self.news.count)
         }
+    }
+
+    /// NEWS 数组的内容指纹：条数 + 排序后标题串的 FNV 哈希，日期相同也能识别出追加/修订
+    static func newsSignature(in root: [String: JSONValue]) -> String {
+        guard let v = root["NEWS"],
+              let data = try? JSONSerialization.data(withJSONObject: v.any, options: .fragmentsAllowed),
+              let list = try? JSONDecoder().decode([News].self, from: data) else { return "" }
+        let blob = list.map { ($0.date ?? "") + "|" + ($0.title ?? "") }.sorted().joined(separator: "\n")
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in blob.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return "\(list.count)-\(String(h, radix: 16))"
     }
 
     /// 数据包里的最新体育消息日期（不落库，只用来比新旧）

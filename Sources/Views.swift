@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.63.2"
+    static let appVersion = "1.63.4"
 }
 
 // MARK: - 根视图
@@ -517,7 +517,7 @@ struct NewsListView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6))
-                    .listRowBackground(Color(nsColor: .textBackgroundColor))
+                    .listRowBackground(Color.clear)
 
                 ForEach(group.1) { item in
                     NewsRow(item: item, showCategory: showCategory, isSelected: selection == item.id)
@@ -543,7 +543,7 @@ struct NewsListView: View {
         }
         .listStyle(.inset)
         .scrollContentBackground(.hidden)
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Color(nsColor: .windowBackgroundColor))
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         // 标题栏已清空，列表顶到窗口顶部，不再留一大片空白
         .ignoresSafeArea(.container, edges: .top)
@@ -662,7 +662,7 @@ struct ItemDetail: View {
             .frame(maxWidth: 700, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     // 头部：栏目、日期、标题、摘要、来源
