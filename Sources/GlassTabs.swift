@@ -18,8 +18,8 @@ struct GlassTabsBar: View {
 
     var body: some View {
         if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: 14) {
-                HStack(spacing: 2) {
+            GlassEffectContainer(spacing: 16) {
+                HStack(spacing: 3) {
                     ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
                         tab(index: index, title: title)
                             .glassEffect(index == selected ? .regular.tint(.white.opacity(0.55)).interactive() : .identity, in: .capsule)
@@ -27,8 +27,8 @@ struct GlassTabsBar: View {
                                            in: pillSpace)
                     }
                 }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 6)
                 .glassEffect(.regular, in: .capsule)
                 .glassEffectID("glassTabTrack", in: pillSpace)
             }
@@ -43,10 +43,10 @@ struct GlassTabsBar: View {
             select(index)
         } label: {
             Text(title)
-                .font(.system(size: 12.5, weight: index == selected ? .semibold : .medium))
+                .font(.system(size: 14, weight: index == selected ? .semibold : .medium))
                 .foregroundStyle(index == selected ? Color.primary : Color.primary.opacity(0.72))
-                .padding(.horizontal, 11)
-                .frame(height: 25)
+                .padding(.horizontal, 14)
+                .frame(height: 31)
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
@@ -64,7 +64,7 @@ struct GlassTabsBar: View {
     // MARK: - macOS 25 及更早：毛玻璃轨道 + 白色药丸
 
     private var legacyBar: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 3) {
             ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
                 tab(index: index, title: title)
                     .background {
@@ -77,8 +77,8 @@ struct GlassTabsBar: View {
                     }
             }
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(.quaternary, lineWidth: 0.8))
         .animation(.spring(response: 0.42, dampingFraction: 0.74), value: selected)
@@ -120,6 +120,6 @@ class GlassTabsHostView: NSView {
 
     override var intrinsicContentSize: NSSize {
         let fit = hosting.fittingSize
-        return NSSize(width: max(1, fit.width), height: max(34, fit.height))
+        return NSSize(width: max(1, fit.width), height: max(44, fit.height))
     }
 }

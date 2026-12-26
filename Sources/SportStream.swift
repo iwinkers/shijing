@@ -26,8 +26,8 @@ struct SportNewsPage: View {
             GlassTabsBar(titles: Self.cats, selected: filterIndex) { index in
                 filterIndex = index
             }
-            // 和下面卡片流同一个内容列：840 上限居中，左边缘与卡片对齐
-            .frame(maxWidth: 840, alignment: .leading)
+            // 和下面卡片流同一个内容列，并在这列里居中（不贴左）
+            .frame(maxWidth: 840, alignment: .center)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, 26)
             .padding(.top, 14)
