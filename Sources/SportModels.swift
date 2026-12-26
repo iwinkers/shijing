@@ -222,6 +222,9 @@ final class DataStore {
         yangPhoto = str(root["YANG_PHOTO"]) ?? ""
         resLabel = decode([String: String].self, root["RES"]) ?? [:]
         catLabel = decode([String: String].self, root["CAT"]) ?? [:]
+        // 数据换新：日历的「哪天有赛事」缓存和乒乓球按日缓存都要作废
+        eventDaysCache = nil
+        ppDayCache.removeAll()
     }
 
     private static let stampParser: DateFormatter = {
@@ -467,8 +470,12 @@ final class DataStore {
 
     private var ppDayCache: [String: [PpEvent]] = [:]
 
-    /// 有赛事的日期集合，一次算好：日历一个月 30 格不再逐格扫描 100+ 场赛事解析日期
-    private(set) lazy var eventDays: Set<String> = {
+    /// 有赛事的日期集合，算一次缓存起来；数据换新时（apply）会把缓存清掉，
+    /// 否则日历会一直停在旧数据上（此前 lazy 只算一次，远端刷新后日历是空的）
+    private var eventDaysCache: Set<String>?
+
+    var eventDays: Set<String> {
+        if let cache = eventDaysCache { return cache }
         var days = Set<String>()
         for m in matches where !(m.date ?? "").isEmpty { days.insert(m.date!) }
         let cal = Calendar.current
@@ -484,8 +491,9 @@ final class DataStore {
                 guardCount += 1
             }
         }
+        eventDaysCache = days
         return days
-    }()
+    }
 
     func hasEvents(on day: String) -> Bool { eventDays.contains(day) }
 }
