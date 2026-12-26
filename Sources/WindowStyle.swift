@@ -7,7 +7,20 @@ final class WindowStyle: ObservableObject {
     static let shared = WindowStyle()
 
     private static let key = "opaqueWindowBackground"
+    private static let transparencyKey = "sidebarTransparency"
     static let didChange = Notification.Name("shijing.windowStyleDidChange")
+
+    /// 侧栏透明度 0…1：0 最实（白膜最重），1 最透（最能看到桌面）。
+    @Published var sidebarTransparency: Double {
+        didSet {
+            let clamped = min(max(sidebarTransparency, 0), 1)
+            if clamped != sidebarTransparency { sidebarTransparency = clamped; return }
+            guard oldValue != sidebarTransparency else { return }
+            UserDefaults.standard.set(sidebarTransparency, forKey: Self.transparencyKey)
+            Self.applyToWindows()
+            NotificationCenter.default.post(name: Self.didChange, object: nil)
+        }
+    }
 
     @Published var isOpaque: Bool {
         didSet {
@@ -20,6 +33,11 @@ final class WindowStyle: ObservableObject {
 
     private init() {
         isOpaque = UserDefaults.standard.bool(forKey: Self.key)
+        if UserDefaults.standard.object(forKey: Self.transparencyKey) == nil {
+            sidebarTransparency = 1
+        } else {
+            sidebarTransparency = min(max(UserDefaults.standard.double(forKey: Self.transparencyKey), 0), 1)
+        }
     }
 
     /// 把所有主窗口的不透明属性与底色对齐当前设置

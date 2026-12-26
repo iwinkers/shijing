@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.70"
+    static let appVersion = "1.71"
 }
 
 // MARK: - 根视图
@@ -178,6 +178,7 @@ struct SidebarView: View {
                 .padding(.bottom, 8)
             sidebarList
         }
+        .background(SidebarVeil().ignoresSafeArea())
         .sheet(isPresented: $showRSSSheet) {
             RSSSheet()
                 .environmentObject(store)
@@ -412,6 +413,18 @@ struct SidebarRow: View {
         }
         .padding(.vertical, 7)
         .contentShape(Rectangle())
+    }
+}
+
+/// 侧栏背景：按「侧栏透明度」在系统玻璃上盖一层很薄的窗口底色，
+/// 0% 时几乎盖满（侧栏最实），100% 时全透明（只剩系统玻璃，桌面最清楚）
+struct SidebarVeil: View {
+    @ObservedObject private var style = WindowStyle.shared
+
+    var body: some View {
+        Color(nsColor: .windowBackgroundColor)
+            .opacity(1 - style.sidebarTransparency)
+            .allowsHitTesting(false)
     }
 }
 
@@ -889,6 +902,28 @@ struct SyncSheet: View {
                         }
                     }
                     .toggleStyle(.switch)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text("侧栏透明度")
+                                .font(.system(size: 13, weight: .semibold))
+                            Spacer(minLength: 8)
+                            Text("\(Int((appearance.sidebarTransparency * 100).rounded()))%")
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(value: Binding(get: { appearance.sidebarTransparency },
+                                              set: { appearance.sidebarTransparency = $0 }),
+                               in: 0...1)
+                            .controlSize(.small)
+                            .disabled(appearance.isOpaque)
+                        Text("0% 侧栏最不透明、几乎看不出桌面；100% 白膜最淡、毛玻璃最薄，桌面最清楚。开启上面的「窗口背景」不透明后，此滑杆不起作用。")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 2)
                 } header: {
                     Text("外观")
                 }
@@ -948,7 +983,7 @@ struct SyncSheet: View {
             }
             .padding(12)
         }
-        .frame(width: 480, height: 604)
+        .frame(width: 480, height: 676)
         .onAppear { urlText = store.syncURL }
     }
 }
