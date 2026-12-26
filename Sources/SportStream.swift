@@ -23,8 +23,10 @@ struct SportNewsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SportChipsView(titles: Self.cats, selected: $filterIndex)
-                .padding(.horizontal, 26)
+            GlassTabsBar(titles: Self.cats, selected: filterIndex) { index in
+                filterIndex = index
+            }
+            .padding(.horizontal, 26)
                 .padding(.top, 14)
 
             ScrollView {
@@ -53,31 +55,6 @@ struct SportNewsPage: View {
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .onReceive(NotificationCenter.default.publisher(for: .sportDataUpdated)) { _ in tick += 1 }
-    }
-}
-
-/// 把 AppKit 的分段胶囊条搬进 SwiftUI（外观、滑动脉丸都沿用原实现）
-private struct SportChipsView: NSViewRepresentable {
-    let titles: [String]
-    @Binding var selected: Int
-
-    func makeNSView(context: Context) -> GlassChipsBar {
-        let bar = GlassChipsBar(titles: titles, selected: selected)
-        bar.onSelect = { index in
-            DispatchQueue.main.async {
-                if selected != index { selected = index }
-            }
-        }
-        return bar
-    }
-
-    func updateNSView(_ nsView: GlassChipsBar, context: Context) {
-        nsView.select(selected)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: GlassChipsBar, context: Context) -> CGSize? {
-        let size = nsView.intrinsicContentSize
-        return CGSize(width: max(size.width, 1), height: max(size.height, 32))
     }
 }
 
