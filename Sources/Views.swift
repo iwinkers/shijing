@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.74.5"
+    static let appVersion = "1.74.6"
 }
 
 // MARK: - 根视图
@@ -211,7 +211,6 @@ struct SidebarView: View {
                 .padding(.bottom, 8)
             sidebarList
         }
-        .background(SidebarVeil().ignoresSafeArea())
         .sheet(isPresented: $showRSSSheet) {
             RSSSheet()
                 .environmentObject(store)
@@ -399,18 +398,6 @@ struct SidebarRow: View {
         }
         .padding(.vertical, 7)
         .contentShape(Rectangle())
-    }
-}
-
-/// 侧栏背景：按「侧栏不透明度」在系统玻璃上盖一层窗口底色，
-/// 0% 时全透明（只剩系统玻璃，桌面最清楚），100% 时几乎盖满（侧栏最实）
-struct SidebarVeil: View {
-    @ObservedObject private var style = WindowStyle.shared
-
-    var body: some View {
-        Color(nsColor: .windowBackgroundColor)
-            .opacity(style.sidebarOpacity)
-            .allowsHitTesting(false)
     }
 }
 

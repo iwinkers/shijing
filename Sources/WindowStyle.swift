@@ -19,6 +19,8 @@ final class WindowStyle: ObservableObject {
             guard oldValue != sidebarTransparency else { return }
             UserDefaults.standard.set(sidebarTransparency, forKey: Self.transparencyKey)
             Self.applyToWindows()
+            Self.applySidebarOpacity(force: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { Self.applySidebarOpacity(force: true) }
             NotificationCenter.default.post(name: Self.didChange, object: nil)
         }
     }
@@ -45,6 +47,104 @@ final class WindowStyle: ObservableObject {
         } else {
             sidebarTransparency = min(max(UserDefaults.standard.double(forKey: Self.transparencyKey), 0), 1)
         }
+        // 窗口缩放、侧栏折叠/展开、栏目切换后侧栏容器会重建，这里持续对齐实色板与玻璃透明度
+        NotificationCenter.default.addObserver(forName: NSApplication.didUpdateNotification,
+                                               object: nil, queue: .main) { _ in
+            Self.applySidebarOpacity()
+        }
+    }
+
+    /// 侧栏不透明度：侧栏列真正由 macOS 的 NSGlassEffectView（Liquid Glass）当底，
+    /// SwiftUI 里叠颜色会被这层玻璃冲淡，所以改在 AppKit 层——
+    /// 在侧栏容器最底层铺一块实色板（随容器自动伸缩），并让玻璃按不透明度淡出：
+    /// 0% 玻璃原样（几乎全透）、100% 玻璃完全隐藏 + 实色板盖满（桌面透不进来）。
+    static func dumpTreeIfNeeded() {
+        guard ProcessInfo.processInfo.environment["SHIJING_DUMP"] != nil else { return }
+        var dump = ""
+        func walk(_ v: NSView, _ depth: Int) {
+            dump += String(repeating: "  ", count: depth)
+                + "\(type(of: v)) frame=\(v.frame) hidden=\(v.isHidden) alpha=\(v.alphaValue)\n"
+            for sub in v.subviews where depth < 10 { walk(sub, depth + 1) }
+        }
+        for w in NSApp.windows where w.canBecomeMain {
+            dump += "WINDOW \(w.frame)\n"
+            if let root = w.contentView, let split = findSplitView(root) {
+                if let col = sidebarColumn(in: split) {
+                    dump += "SIDEBAR COLUMN \(col.frame) plate=\(col.subviews.contains { $0 is SidebarPlateView })\n"
+                } else {
+                    dump += "SIDEBAR COLUMN not found\n"
+                }
+            }
+            if let c = w.contentView { walk(c, 1) }
+        }
+        try? dump.write(toFile: "/tmp/hierarchy.txt", atomically: true, encoding: .utf8)
+        applySidebarOpacity(force: true)
+        // 离屏渲染窗口内容，用于在锁屏/无显示时确认侧栏实色板真的画出来了
+        for w in NSApp.windows where w.canBecomeMain {
+            guard let root = w.contentView else { continue }
+            guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { continue }
+            root.cacheDisplay(in: root.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: "/tmp/window.png"))
+            }
+        }
+    }
+
+    private static var lastSidebarApply = Date.distantPast
+
+    static func applySidebarOpacity(force: Bool = false) {
+        let now = Date()
+        if !force, now.timeIntervalSince(lastSidebarApply) < 0.25 { return }
+        lastSidebarApply = now
+        let opacity = CGFloat(shared.sidebarOpacity)
+        for window in NSApp.windows where window.canBecomeMain {
+            guard let root = window.contentView,
+                  let split = findSplitView(root),
+                  let sidebar = sidebarColumn(in: split) else { continue }
+            let plate: SidebarPlateView
+            if let existing = sidebar.subviews.compactMap({ $0 as? SidebarPlateView }).first {
+                plate = existing
+            } else {
+                plate = SidebarPlateView()
+                plate.autoresizingMask = [.width, .height]
+                plate.frame = sidebar.bounds
+                if let first = sidebar.subviews.first {
+                    sidebar.addSubview(plate, positioned: .below, relativeTo: first)
+                } else {
+                    sidebar.addSubview(plate)
+                }
+            }
+            plate.alphaValue = opacity
+            for glass in glassViews(in: sidebar) {
+                glass.isHidden = opacity >= 0.995
+                glass.alphaValue = 1 - opacity
+            }
+        }
+    }
+
+    /// 侧栏列容器：左起、比整列窄、且不是那个 15pt 宽的边缘交互条
+    private static func sidebarColumn(in split: NSSplitView) -> NSView? {
+        let total = split.bounds.width
+        let candidates = split.subviews.filter {
+            $0.frame.minX <= 1 && $0.frame.height >= split.bounds.height - 1
+            && $0.frame.width >= 100 && $0.frame.width < total * 0.95
+        }
+        return candidates.min { $0.frame.width < $1.frame.width }
+    }
+
+    private static func findSplitView(_ view: NSView) -> NSSplitView? {
+        if let split = view as? NSSplitView, split.subviews.count >= 2 { return split }
+        for sub in view.subviews { if let found = findSplitView(sub) { return found } }
+        return nil
+    }
+
+    /// 侧栏里的玻璃层（macOS 26 是 NSGlassEffectView，旧系统是 NSVisualEffectView）
+    private static func glassViews(in view: NSView) -> [NSView] {
+        var result: [NSView] = []
+        let name = String(describing: type(of: view))
+        if name.contains("GlassEffectView") || view is NSVisualEffectView { result.append(view) }
+        for sub in view.subviews { result.append(contentsOf: glassViews(in: sub)) }
+        return result
     }
 
     /// 把所有主窗口的不透明属性与底色对齐当前设置
@@ -53,6 +153,10 @@ final class WindowStyle: ObservableObject {
         for window in NSApp.windows where window.canBecomeMain {
             window.isOpaque = opaque
             window.backgroundColor = opaque ? .windowBackgroundColor : .clear
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            applySidebarOpacity(force: true)
+            dumpTreeIfNeeded()
         }
     }
 

@@ -63,6 +63,9 @@ final class GlassHostView: NSView {
             self?.applyMode()
         }
         applyMode()
+        if ProcessInfo.processInfo.environment["SHIJING_DUMP"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { WindowStyle.dumpTreeIfNeeded() }
+        }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -94,5 +97,21 @@ final class SolidFillView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.windowBackgroundColor.setFill()
         dirtyRect.fill()
+    }
+}
+
+/// 侧栏实色板：铺在侧栏列最底层，透明度跟随「侧边栏不透明度」。
+/// 颜色取窗口底色，随浅色/深色外观自动切换。
+final class SidebarPlateView: NSView {
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }
