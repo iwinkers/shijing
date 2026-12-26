@@ -1,6 +1,60 @@
 [
   {
     "category": "today-news",
+    "title": "12月26日 · 四川泸县发生4.5级地震，中国地震局启动四级应急响应",
+    "summary": "12月26日晚间国内要闻：四川泸县4.5级地震启动四级响应，安徽铜陵转炉喷爆致4人死亡，遥感卫星发射成功，战国帛书首卷回归，京冀跨省地铁与济滨高铁开通；绍兴本地：北站将开夜间动卧、9人因烟花被罚、餐饮后厨被点名、寒潮后回暖冲击20℃。",
+    "sourceUrl": "https://news.cnr.cn/native/gd/",
+    "sourceName": "央广网/央视新闻/绍兴网/北京日报",
+    "content": "一、国内·社会要闻（2026年12月26日）\n\n1. 四川泸县发生4.5级地震：12月26日16时58分，四川省泸县发生4.5级地震，震源深度10公里。地震发生后，中国地震局迅速启动四级应急响应，四川省地震局已派出工作组赶赴震区。（央广网 12-26）http://www.cnr.cn/newscenter/native/gd/20261226/t20261226_527917190.shtml\n\n2. 安徽铜陵“12·25”事故系检修时转炉喷爆致人员死亡：记者26日从铜陵市消防救援局等部门了解到，事故系检修过程中转炉喷爆，已致人员死亡。（央广网 12-26）http://www.cnr.cn/newscenter/native/gd/20261226/t20261226_527917280.shtml\n\n3. 我国成功发射遥感五十六号04-09星。（北京日报 12-26）https://www.bjd.com.cn/app/wzsy/shishi/\n\n4. 流失美国80载的子弹库战国帛书第一卷回归祖国：国家文物局26日在北京举行新闻发布会宣布，子弹库战国帛书第一卷已回归。（央视新闻《新闻联播》12-26）https://content-static.cctvnews.cctv.com/snow-book/index.html?item_id=15795678393769924906\n\n5. 前11个月我国高技术产业吸收外资同比增长26.5%。（央视新闻《新闻联播》12-26，同上链接）\n\n6. 京冀首条跨省域地铁22号线26日开通；济滨高铁正式开通运营。（财联社 12-26）https://m.weibo.cn/detail/5380466712512935\n\n7. 我国建立新药首发价格形成机制，让创新药更快惠及百姓。（财联社 12-26，同上链接）\n\n8. 网红“作业糖”糯米纸零食检出禁用着色剂，销量近百万，监管提醒别买。（央广网 12-26）http://www.cnr.cn/newscenter/native/gd/20261226/t20261226_527917183.shtml\n\n9. 国家数据局：截至2026年11月底，我国日均词元调用量已超过1200万亿，较2024年初的1000亿大幅增长。（央广网 12-26）http://www.cnr.cn/newscenter/native/gd/20261226/t20261226_527917110.shtml\n\n10. 中央气象台12月26日18时继续发布大风蓝色预警；渤海部分海域开展军事活动，发布航行警告禁止驶入。（北京日报 12-26，同上聚合链接）\n\n二、绍兴本地新闻（2026年12月26日）\n\n1. 好消息！绍兴北站将首次开行夜间动卧。（绍兴网 12-26）http://www.shaoxing.com.cn/xinwen/p/3486276.html\n\n2. 动真格！绍兴9人被罚，又是因为烟花爆竹。（绍兴网 12-26）http://www.shaoxing.com.cn/xinwen/p/3486297.html\n\n3. 后厨脏乱差！绍兴多家餐饮店被点名。（绍兴网 12-26）http://www.shaoxing.com.cn/xinwen/p/3486291.html\n\n4. 冲击20℃，浙江回暖时间定了！绍兴最新预报：寒潮影响趋于结束，后续气温回升；明晨低温橙色预警，气温或创下半年新低。（绍兴网 12-26）http://www.shaoxing.com.cn/xinwen/p/3486287.html ；http://www.shaoxing.com.cn/xinwen/p/3486244.html\n\n5. 时间定了！绍兴宝爸宝妈注意，这项补贴赶紧申领。（绍兴网 12-26）http://www.shaoxing.com.cn/xinwen/p/3486283.html\n\n6. 放宽！明年起，绍兴这类车可以上快速路了。（绍兴网 12-26）http://www.shaoxing.com.cn/xinwen/p/3486242.html\n\n7. 产业经济：绍兴综保区前11月进出口值增长38.5%；56家企业入选我市首批中小企业数字化转型示范名单；六家“绍建”荣膺鲁班奖。（绍兴新闻联播 12-26）https://www.shaoxing.com.cn/sxxwlb/index.html\n\n8. 浙BA淘汰赛：诸暨主场背水一战迎战温州，首回合72比81惜败。（新浪·新昌马骏微博 12-26）https://www.sina.cn/media/1143445485\n",
+    "publishDate": "2026-12-26T00:00:00.000Z"
+  },
+  {
+    "category": "tesla-apple",
+    "title": "12月26日 · FSD v15.2 北美推送，Tap to Go 与 Grok 语音启动仅限 AI4",
+    "summary": "特斯拉 FSD v15.2 在北美开始推送，新增 Tap to Go 点触泊车与 Grok 语音启动 FSD，两项均为 AI4（HW4）专属；苹果侧 Apple Intelligence 中国区已随 27.3 落地，当日无新公告。HW3.0 追踪今日无新增，维持上次结论。",
+    "sourceUrl": "https://teslant.com/en/changelog/tesla-fsd-v15-2-hw4-2026-44-25-15-grok-start-tap-to-go",
+    "sourceName": "TeslAnt/财新/Cathay EV/Apple Support",
+    "content": "一、苹果公司动态\n\nApple Intelligence 已面向中国大陆用户开放：需将设备升级至 iOS/iPadOS/macOS 27.3，支持国行设备以及设备定位与 Apple 账号地区均在中国大陆的境外购买设备；中国区采用第三方端侧安全机制以符合当地法规。12月26日当日苹果无新的产品或系统公告。（Apple Support 12-14）https://support.apple.com/sl-si/127035\n\n二、特斯拉公司动态\n\n1. FSD (Supervised) v15.2 在固件 2026.44.25.15 开始北美推送。发行说明新增两项功能：Tap to Go（在 Reality View 中点触即可泊车或靠边，仅在 25km/h 以下、限速 40km/h 及以下道路可用）；可让 Grok 语音启动 FSD、切换速度模式或更改路线。两项功能均标注为 AI4（Hardware 4）车型专属，覆盖 Model S、Model 3、Model X、Model Y 与 Cybertruck。（TeslAnt 12-26）https://teslant.com/en/changelog/tesla-fsd-v15-2-hw4-2026-44-25-15-grok-start-tap-to-go\n\n2. 欧盟方向：特斯拉辅助驾驶 12月15日获欧盟机动车技术委员会投票批准，待欧盟委员会正式公布批准文件后即面向全欧推送。（财新网 12-16）https://www.caixin.com/2026-12-16/102516237.html\n\n3. 海外老车型对照：澳大利亚、新西兰方向已向老款 Model 3 / Model Y（HW3/AI3）推送 FSD v14 Lite。（Cathay EV 12-21）https://cathayev.com/news/tesla-fsd-v14-lite-older-model-3-y-australia\n\n三、特斯拉国内 HW3.0 辅助驾驶推送追踪\n\n今日无新增，维持上次结论：\n\n① 国内已开放“特斯拉辅助驾驶”的仅 AI4（HW4.0）且列入官网名单的车型；HW3.0（AI3，含 2019 款 Model 3）未纳入，硬件不兼容。12月4日官网名单包括：2023年10月后生产的 Model 3 后驱/长续航、2024年6月后 Model 3 高性能、2025年2月后 Model Y 焕新长续航、2024年2月至2025年1月原款 Model Y、2023年3月后 Model S/X 等；2019 款 Model 3 不在名单内。\n\n② 6.4 万元买断套件官网仍标“待推出”，3.2 万元 EAP 入口已下架；已购 EAP 能否补差价升级，官方未公布。\n\n③ 海外版本路径：澳新向 AI3(HW3) 推送 v14 Lite（订阅 A$149 / NZ$159 每月，早年买断用户免费）；v15 路径目前仅面向 AI4；欧洲 HW3 暂无变化。\n\n④ HW3 权益转移、付费硬件改装：未公布 / 未确认。\n\n⑤ 对 HW3.0 车型（尤其 2019 款 Model 3）的实际结论：国内暂无开通时间表，不预判日期与适配清单。应盯三个先行信号：套件变为可购买、OTA 出现 HW3.0 适配条目、官方公布改装或权益转移政策。\n\n四、本期总结\n\nv15.2 仍仅限 AI4 车型，HW3.0 老车型国内无新进展；苹果侧 Apple Intelligence 中国区已随 27.3 落地，当日无新公告。\n",
+    "publishDate": "2026-12-26T00:00:00.000Z"
+  },
+  {
+    "category": "ukraine-war",
+    "title": "12月26日 · 圣诞停火结束，俄军重启集群打击基辅与敖德萨方向",
+    "summary": "莫斯科时间12月26日00:01，第一次天主教圣诞停火结束；俄军停火后对基辅热电厂及敖德萨方向军用干货船实施集群打击。Rybar 渔夫当日未发新综述，SuriyakMaps 无可核实微博转载；战场信息为第三方汇编，非官方战报。",
+    "sourceUrl": "https://m.weibo.cn/detail/5380398462796384",
+    "sourceName": "微天下(转俄国防部)/Gazeta.Ru/PToday/人民网",
+    "content": "【SuriyakMaps】\n\n今日无可核实的微博转载：候选账号（沙姆雄狮_EL、蜗牛柯基、军事评论员高峰、策马曳裳-陈友龙、达拉然的公民、罗刹征伐事略、jueranft、海岸猎人水相等）当日未检索到可确认的 SuriyakMaps 战图转载。\n\n说明：上述微博账号均非 SuriyakMaps 官方授权账号；转载不等于认同其立场；相关战图属于开源个人研判，不是权威官方战报。\n\n【Rybar/渔夫】\n\n今日未检索到「RYBAR_渔夫」微博当日新综述；其最新一条为 12月23日日终战况综述（涉德鲁日科夫卡方向、第聂伯罗彼得罗夫斯克方向西翼、扎波罗热方向等），停火期 12月24日至25日未发布新综述。\n\n【战场综合（第三方汇编，非官方战报）】\n\n1. 莫斯科时间12月26日00:01，俄乌三次节日停火中的第一次（天主教圣诞，12月24日00:01至12月26日00:01，共48小时）正式结束。俄国防部称停火期间乌军违约 3556 次，其中 3023 次使用无人机；“北方”集群称苏梅方向记录 56 次违约。\n\n2. 停火结束后，俄国防部12月26日通报对乌实施集群打击：目标包括位于基辅、为军工企业提供能源保障的达尔尼察第四热电厂，以及一艘正在海上航行、向敖德萨港运送军用物资的干货船。基辅市长克利奇科通报夜间基辅发生爆炸，一处基础设施遭打击。（微天下转俄国防部 12-26）https://m.weibo.cn/detail/5380398462796384\n\n3. 顿巴斯方向：俄方军事博主汇编称俄军自南面向德鲁日科夫卡进攻、争夺韦罗柳博夫卡；该进展未获独立信源证实。（PToday 汇编 12-26）https://www.ptoday.ru/17810-jurij-podoljaka-svezhaja-svodka-svo-na-utro-26-dekabrja-2026-goda-boi-za-druzhkovku-posle-okonchanija-peremirija-karta-boevyh-dejstvij.html\n\n4. 外交动态：泽连斯基12月24日提议节日停火不间断延续至东正教圣诞节；普京接受采访称未收到延长提议，新年停火（12月31日00:01至1月2日00:01）与东正教圣诞停火（1月6日00:01至1月8日00:01）已商定。（人民网 12-25）http://world.people.com.cn/n1/2026/1225/c1002-40857722.html ；（腾讯新闻 12-26）http://news.qq.com/rain/a/20261226A08K2A00\n\n5. 停火复盘：俄方评估称停火整体大体遵守，但前线仍有无人机与炮击；乌方与部分欧洲国家呼吁延长停火。（Gazeta.Ru 12-26）https://www.gazeta.press/politics/2026/12/26/long-24072391.shtml\n",
+    "publishDate": "2026-12-26T00:00:00.000Z"
+  },
+  {
+    "category": "cross-strait",
+    "title": "12月26日 · 台岛以东海域第二次执法演练收官，航程1075海里点验205艘次",
+    "summary": "12月23日至26日，交通运输部组织第二次台岛以东海域海上交通专项执法与救助演练，26日收官，总航程1075海里、点验205艘次；台方派5艘舰艇跟踪并要求忽略中方管制令。26日侦测到1架次军机、5艘军舰及4艘公务船在台海周边活动。",
+    "sourceUrl": "https://finance.sina.com.cn/jjxw/2026-12-26/doc-inkfmykf5931930.shtml",
+    "sourceName": "央视新闻/新浪财经/Intel Mapper/Poder Naval",
+    "content": "一、岛内要闻\n\n台防务部门称截至12月26日6时，侦测到 1 架次解放军军机、5 艘解放军军舰及 4 艘公务船在台海周边活动，台军监视应对；通报未说明机型、舰型与航线细节。（Intel Mapper 12-26）https://intelmapper.com/e/x_2136628069846925492.html\n\n二、两岸关系 / 政治\n\n1. 交通运输部组织福建海事局、上海海事局、东海救助局，于12月23日至26日执行第二次台湾岛以东海域海上交通专项执法，并开展海上人命安全救助演练。百米级大型海事巡逻船“海巡06”轮、“海巡01”轮及专业救助船“东海救113”轮共同参与。行动总航程 1075 海里，点验过往船舶 205 艘次，对重要锚地、海上施工作业区、商渔船碰撞高风险警示区进行巡查，并在台湾浅滩附近海域组织人命救助演练。中方称此举系针对日本、菲律宾单方面宣布启动台岛以东所谓“海域划界谈判”、严重侵犯中国领土主权和海洋权益采取的必要行动。（央视新闻 / 新浪财经 12-26 16:01）https://finance.sina.com.cn/jjxw/2026-12-26/doc-inkfmykf5931930.shtml ；（福州日报微博 12-26）https://m.weibo.cn/detail/5380416611288403\n\n2. 台方海巡部门派出 5 艘舰艇跟踪中方船队，并通报要求船长忽略中方发出的海上交通管制指令。（Poder Naval 12-26）https://www.naval.com.br/blog/2026/12/26/taiwan-envia-cinco-navios-para-acompanhar-operacao-chinesa-a-leste-da-ilha/\n\n三、经贸 / 文化交流\n\n今日无新增公开交流事项。\n\n本期总结：台岛以东海域第二次执法演练26日收官，台方舰艇跟踪并拒绝配合管制；周边军机军舰活动维持常态化监测。\n",
+    "publishDate": "2026-12-26T00:00:00.000Z"
+  },
+  {
+    "category": "streaming-movies",
+    "title": "12月26日 · Netflix《国王信托》上线，Disney+ 两部新剧接档",
+    "summary": "12月26日周六：Netflix 电影《国王信托》上线，《爱情盲选：南非篇》更新；Disney+ 上线《The Lowdown》第二季与新系列《Animal Oddballs》；27日 Netflix《奥勒谋杀案》第二季首播。排期为海外平台信息，国区以各平台页面为准。",
+    "sourceUrl": "https://m.weibo.cn/detail/5378601623225826",
+    "sourceName": "分派电影/Sortiraparis/Motparten",
+    "content": "12月26日（周六）上线 / 更新：\n\nNetflix：\n- 电影《国王信托》（The King's Trust）上线；\n- 《爱情盲选：南非篇》第 1 季第 10 集更新；\n- 《卡皮尔·夏尔玛：超级印度喜剧秀 第五季》第 14 集更新；\n- 《莎莉希的 12 个圣诞游戏：顽皮组 vs 乖乖组》第 1 季第 5 集更新。\n\nDisney+：\n- 《The Lowdown》第二季上线：Lee Raybon 与律师 Ginger 调查一名囚犯失踪案；\n- 新系列《Animal Oddballs》首播。\n\n预告（12月27日周日及之后）：\n- 12月27日：Netflix《奥勒谋杀案 第二季》本季首播；\n- 12月28日：Netflix《六王大满贯》第二季首播、纪录片《奇妙海豚：我的近距离接触》上线；Prime Video《爱达荷州的一夜：校园谋杀案 第二季》首播。\n\n说明：以上为海外平台上线信息，国区片单与上线时间以各平台实际页面为准。\n\n来源：\n- 分派电影微博排期（12月25日—28日）https://m.weibo.cn/detail/5378601623225826\n- Sortiraparis（12月25日—27日圣诞档流媒体上新）https://www.sortiraparis.com/en/what-to-do-in-paris/cinema-series/guides/313146-streaming-december-25-27-2026-new-releases-to-watch-for-christmas\n- Motparten（第52周流媒体上新）https://motparten.no/articles/film/strommeoversikt/2026/uke52/nytt_pa_stromming.html\n",
+    "publishDate": "2026-12-26T00:00:00.000Z"
+  },
+  {
+    "category": "mac-oss",
+    "title": "12月26日 · Homebrew 5.0.16 发布，强化 cask 安装失败容错",
+    "summary": "Homebrew 5.0.16 于12月26日发布：修复按架构输出版本号与文件描述符泄漏问题，安装/升级/卸载流程捕获 cask 错误以继续清理，单失败更具韧性；bundle 允许预装 mas，linkage 缓存改 strict 类型。",
+    "sourceUrl": "https://rwatcher.yadoc.fr/components/454b91be-617d-41eb-a361-971c546b40f6/6eaff80b-1ee8-42fa-af2f-a266808294f3",
+    "sourceName": "Release Watcher (homebrew/brew)",
+    "content": "Homebrew 5.0.16 于 12月26日发布（homebrew/brew），主要变更：\n\n- 修复按架构（arch-specific）输出特定版本号的问题；\n- 修复 cleanup_lockfiles 中的文件描述符（file descriptor）泄漏；\n- 安装、升级、重装、卸载流程捕获 cask 错误，避免单个 cask 失败中断整体清理；\n- 卸载、升级、重装流程对单个失败更具韧性；\n- bundle 允许预装的 mas；\n- linkage_cache_store 改为 strict 类型。\n\n适用范围：macOS 本地包管理；Homebrew 本体可通过 brew 自检更新至最新版本。\n\n来源：Release Watcher 版本汇总 https://rwatcher.yadoc.fr/components/454b91be-617d-41eb-a361-971c546b40f6/6eaff80b-1ee8-42fa-af2f-a266808294f3\n",
+    "publishDate": "2026-12-26T00:00:00.000Z"
+  },
+  {
+    "category": "today-news",
     "title": "12月26日 · 中央政治局召开民主生活会，财政金融组合拳支持经济向新向优",
     "summary": "2026年12月26日国内要闻：中央政治局召开民主生活会、商务部回应美出口管制法案、全国财政工作会议闭幕、财政金融组合拳惠民生；绍兴本地：28日起城际列车调图、老人失联91小时获救、车位物业业委会新规将出、烟花爆竹双禁区域公布、-10℃严重冰冻与低温橙色预警。",
     "sourceUrl": "https://ysxw.cctv.cn/article.html?channelId=1119&item_id=12050498050566597873&toc_style_id=feeds_default",
