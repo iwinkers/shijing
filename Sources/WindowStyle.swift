@@ -10,7 +10,8 @@ final class WindowStyle: ObservableObject {
     private static let transparencyKey = "sidebarTransparency"
     static let didChange = Notification.Name("shijing.windowStyleDidChange")
 
-    /// 侧栏透明度 0…1：0 最实（白膜最重），1 最透（最能看到桌面）。
+    /// 侧栏透明度存储值 0…1：0 最实（白膜最重），1 最透（最能看到桌面）。
+    /// 对外统一用 `sidebarOpacity`（不透明度）呈现，两者互为补值。
     @Published var sidebarTransparency: Double {
         didSet {
             let clamped = min(max(sidebarTransparency, 0), 1)
@@ -20,6 +21,12 @@ final class WindowStyle: ObservableObject {
             Self.applyToWindows()
             NotificationCenter.default.post(name: Self.didChange, object: nil)
         }
+    }
+
+    /// 侧栏不透明度 0…1：0 完全透明（只剩系统毛玻璃），1 完全实底。滑块就用这个语义。
+    var sidebarOpacity: Double {
+        get { 1 - sidebarTransparency }
+        set { sidebarTransparency = 1 - newValue }
     }
 
     @Published var isOpaque: Bool {

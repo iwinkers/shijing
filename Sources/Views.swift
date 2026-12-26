@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.74.4"
+    static let appVersion = "1.74.5"
 }
 
 // MARK: - 根视图
@@ -402,14 +402,14 @@ struct SidebarRow: View {
     }
 }
 
-/// 侧栏背景：按「侧栏透明度」在系统玻璃上盖一层很薄的窗口底色，
-/// 0% 时几乎盖满（侧栏最实），100% 时全透明（只剩系统玻璃，桌面最清楚）
+/// 侧栏背景：按「侧栏不透明度」在系统玻璃上盖一层窗口底色，
+/// 0% 时全透明（只剩系统玻璃，桌面最清楚），100% 时几乎盖满（侧栏最实）
 struct SidebarVeil: View {
     @ObservedObject private var style = WindowStyle.shared
 
     var body: some View {
         Color(nsColor: .windowBackgroundColor)
-            .opacity(1 - style.sidebarTransparency)
+            .opacity(style.sidebarOpacity)
             .allowsHitTesting(false)
     }
 }
@@ -910,20 +910,20 @@ struct SyncSheet: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
-                            Text("侧栏透明度")
+                            Text("侧边栏不透明度")
                                 .font(.system(size: 13, weight: .semibold))
                             Spacer(minLength: 8)
-                            Text("\(Int((appearance.sidebarTransparency * 100).rounded()))%")
+                            Text("\(Int((appearance.sidebarOpacity * 100).rounded()))%")
                                 .font(.system(size: 12))
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(value: Binding(get: { appearance.sidebarTransparency },
-                                              set: { appearance.sidebarTransparency = $0 }),
+                        Slider(value: Binding(get: { appearance.sidebarOpacity },
+                                              set: { appearance.sidebarOpacity = $0 }),
                                in: 0...1)
                             .controlSize(.small)
                             .disabled(appearance.isOpaque)
-                        Text("0% 侧栏最不透明、几乎看不出桌面；100% 白膜最淡、毛玻璃最薄，桌面最清楚。开启上面的「窗口背景」不透明后，此滑杆不起作用。")
+                        Text("0% 侧栏几乎全透明、只剩系统毛玻璃，桌面最清楚；100% 白膜盖满、侧栏最实。开启上面的「窗口背景」不透明后，此滑杆不起作用。")
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
