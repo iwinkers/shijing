@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.63.4"
+    static let appVersion = "1.63.7"
 }
 
 // MARK: - 根视图
@@ -68,6 +68,7 @@ struct RootView: View {
 
     private var sidebar: some View {
         SidebarView(selection: $selectedCategory)
+            .background(GlassBackground())
             .navigationSplitViewColumnWidth(232)
     }
 
@@ -77,6 +78,7 @@ struct RootView: View {
             sidebar
         } detail: {
             SportPanelRepresentable(key: selectedSport ?? "")
+                .background(GlassBackground())
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                 .navigationSplitViewColumnWidth(min: 360, ideal: 780, max: 1200)
         }
@@ -93,9 +95,11 @@ struct RootView: View {
                 categoryTitle: listTitle,
                 showCategory: isSearching
             )
+            .background(GlassBackground())
             .navigationSplitViewColumnWidth(min: 320, ideal: 404, max: 500)
         } detail: {
             DetailView(item: selectedItem)
+                .background(GlassBackground())
         }
         .navigationSplitViewStyle(.balanced)
     }
@@ -108,6 +112,7 @@ struct RootView: View {
                 newsSplit
             }
         }
+        .background(GlassBackground().ignoresSafeArea())
         .tint(Theme.accent)
         .fileImporter(isPresented: $showImporter,
                       allowedContentTypes: [.json, .data],
@@ -503,6 +508,14 @@ struct NewsListView: View {
         }
     }
 
+    @State private var hoveredID: NewsItem.ID?
+
+    private func rowFill(_ id: NewsItem.ID) -> Color {
+        if selection == id { return Color(nsColor: .selectedContentBackgroundColor) }
+        if hoveredID == id { return Color(nsColor: .labelColor).opacity(0.06) }
+        return .clear
+    }
+
     var body: some View {
         List {
             ForEach(groups, id: \.0) { group in
@@ -524,10 +537,15 @@ struct NewsListView: View {
                         .id(item.id)
                         .contentShape(Rectangle())
                         .onTapGesture { selection = item.id }
+                        // 悬停给一层极淡的主色底，与体育栏目的行悬停一致
+                        .onHover { inside in
+                            if inside { hoveredID = item.id }
+                            else if hoveredID == item.id { hoveredID = nil }
+                        }
                         .listRowSeparator(.hidden)
                         .listRowBackground(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(selection == item.id ? Color(nsColor: .selectedContentBackgroundColor) : Color.clear)
+                                .fill(rowFill(item.id))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 3)
                         )
@@ -543,7 +561,6 @@ struct NewsListView: View {
         }
         .listStyle(.inset)
         .scrollContentBackground(.hidden)
-        .background(Color(nsColor: .windowBackgroundColor))
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         // 标题栏已清空，列表顶到窗口顶部，不再留一大片空白
         .ignoresSafeArea(.container, edges: .top)
@@ -662,7 +679,7 @@ struct ItemDetail: View {
             .frame(maxWidth: 700, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .scrollContentBackground(.hidden)
     }
 
     // 头部：栏目、日期、标题、摘要、来源

@@ -6,8 +6,8 @@ enum SportStyle {
     static let title = NSFont.systemFont(ofSize: 15, weight: .semibold)
     static let summary = NSFont.systemFont(ofSize: 13)
     static let meta = NSFont.systemFont(ofSize: 12)
-    static let section = NSFont.systemFont(ofSize: 12, weight: .semibold)
-    static let inset: CGFloat = 2
+    static let section = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+    static let inset: CGFloat = 4
     /// 最新消息每行的固定宽度：宽窗口下不再一路铺到栏尾，窄窗口自动收窄
     static let newsWidth: CGFloat = 640
     static let rowSpacing: CGFloat = 4
@@ -28,7 +28,7 @@ enum SportList {
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: SportStyle.inset),
             label.trailingAnchor.constraint(lessThanOrEqualTo: holder.trailingAnchor, constant: -SportStyle.inset),
-            label.topAnchor.constraint(equalTo: holder.topAnchor, constant: 14),
+            label.topAnchor.constraint(equalTo: holder.topAnchor, constant: 10),
             label.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -2),
         ])
         return holder
@@ -108,7 +108,7 @@ class SportRowView: NSView {
             l.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
         if let meta, !meta.isEmpty {
-            let l = UI.label(text: meta, font: SportStyle.meta, color: .tertiaryLabelColor, lines: 2)
+            let l = UI.label(text: meta, font: SportStyle.meta, color: .tertiaryLabelColor, lines: 1)
             stack.addArrangedSubview(l)
             l.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
@@ -122,9 +122,8 @@ class SportRowView: NSView {
 
         titleLabelRef = titleLabel
         labels = stack.arrangedSubviews.compactMap { $0 as? NSTextField }
+        // 标题/摘要按真实宽度折行（最多两行），不要强制单行截断，否则句子会被「…」吃掉
         for l in labels {
-            l.lineBreakMode = .byTruncatingTail
-            l.cell?.lineBreakMode = .byTruncatingTail
             l.usesSingleLineMode = false
         }
 

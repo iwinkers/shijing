@@ -35,7 +35,7 @@ private func addRow(_ list: NSStackView, _ view: NSView, last: Bool) {
 }
 
 /// 最新消息这类长文本行：固定宽度（宽窗口不再铺满整栏，窄窗口自动收窄）
-private func addFixedWidthRow(_ list: NSStackView, _ view: NSView, last: Bool) {
+private func addFixedWidthRow(_ list: NSStackView, _ view: NSView, last: Bool, separator: Bool = true) {
     let w = SportStyle.newsWidth
     view.translatesAutoresizingMaskIntoConstraints = false
     list.addArrangedSubview(view)
@@ -47,7 +47,7 @@ private func addFixedWidthRow(_ list: NSStackView, _ view: NSView, last: Bool) {
     fit.priority = .defaultLow
     fit.isActive = true
 
-    if !last {
+    if separator, !last {
         let line = SportList.separator()
         list.addArrangedSubview(line)
         line.widthAnchor.constraint(lessThanOrEqualToConstant: w).isActive = true
@@ -140,17 +140,11 @@ final class NewsPanel: NSView, GrowableSportPanel {
         for i in start..<end {
             switch nodes[i] {
             case .day(let key):
-                if i > start {
-                    let gap = NSView()
-                    gap.translatesAutoresizingMaskIntoConstraints = false
-                    gap.heightAnchor.constraint(equalToConstant: 1).isActive = true
-                    list.addArrangedSubview(gap)
-                }
                 list.addFullWidth(SportList.sectionHeader(SportList.dayTitle(key.isEmpty ? nil : key)))
             case .news(let n):
                 var isLastOfDay = true
                 if i + 1 < nodes.count, case .day = nodes[i + 1] { isLastOfDay = true } else if i + 1 < nodes.count { isLastOfDay = false }
-                addFixedWidthRow(list, NewsCardView(news: n, hero: i == start && rendered == 0) { self.onOpen(n) }, last: isLastOfDay)
+                addFixedWidthRow(list, NewsCardView(news: n, hero: i == start && rendered == 0) { self.onOpen(n) }, last: isLastOfDay, separator: false)
             default:
                 break
             }
