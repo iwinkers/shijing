@@ -1,5 +1,37 @@
 import AppKit
 
+/// 圆角 + 虚线描边的日历容器（对齐用户给的参考样式）
+final class CalendarCardView: NSView {
+    private let border = CAShapeLayer()
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.cornerRadius = 20
+        layer?.masksToBounds = false
+        layer?.backgroundColor = NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return dark ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.075)
+                           : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.92)
+        }.cgColor
+        border.fillColor = nil
+        border.lineWidth = 1
+        border.lineDashPattern = [5, 4]
+        border.strokeColor = NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return dark ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.16)
+                           : NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.10)
+        }.cgColor
+        layer?.addSublayer(border)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layout() {
+        super.layout()
+        border.frame = bounds
+        border.path = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                             cornerWidth: 20, cornerHeight: 20, transform: nil)
+    }
+}
+
 final class CalendarPanel: NSView {
     private let onOpenMatch: (Match) -> Void
     private let onOpenPp: (PpEvent) -> Void
@@ -8,31 +40,33 @@ final class CalendarPanel: NSView {
     private var selDay: String?
     private let grid = NSStackView()
     private let list = NSStackView()
-    private let titleLabel = NSTextField(labelWithString: "")
+    private let monthLabel = NSTextField(labelWithString: "")
+    private let yearButton = NSButton(title: "", target: nil, action: nil)
     /// 「当日赛事」标题，随选中日期改写
     private let listHeaderLabel = NSTextField(labelWithString: "当日赛事")
+    private let card = CalendarCardView()
 
     init(onOpenMatch: @escaping (Match) -> Void, onOpenPp: @escaping (PpEvent) -> Void) {
         self.onOpenMatch = onOpenMatch
         self.onOpenPp = onOpenPp
         super.init(frame: .zero)
-        // 进页面就落在今天所在月份，并自动选中本月离今天最近的一天有赛事的日期，
-        // 不要停在空白的「选择日期查看当日赛事」；本月一场都没有时才跳到最近有赛事的月份
+        // 进页面就落在今天所在月份，并自动选中本月离今天最近的一天有赛事的日期
         let todayKey = DateFormatter.short.string(from: Date())
         let thisMonthDays = DataStore.shared.eventDays.filter { $0.hasPrefix(String(todayKey.prefix(7))) }
         if let pick = autoSelectDay(in: thisMonthDays) ?? autoSelectDay(in: DataStore.shared.eventDays) {
             selDay = pick
             if let d = DateFormatter.short.date(from: pick) {
                 let c = Calendar.current.dateComponents([.year, .month], from: d)
-                calY = c.year ?? calY; calM = (c.month ?? calM + 1) - 1
+                calY = c.year ?? calY; calM = (c.month ?? 1) - 1
             }
         } else {
             selDay = todayKey
             let c = Calendar.current.dateComponents([.year, .month], from: Date())
-            calY = c.year ?? calY; calM = (c.month ?? calM + 1) - 1
+            calY = c.year ?? calY; calM = (c.month ?? 1) - 1
         }
+
         let root = NSStackView()
-        root.orientation = .vertical; root.spacing = 14; root.alignment = .leading
+        root.orientation = .vertical; root.spacing = 16; root.alignment = .leading
         root.translatesAutoresizingMaskIntoConstraints = false
         addSubview(root)
         NSLayoutConstraint.activate([
@@ -42,34 +76,94 @@ final class CalendarPanel: NSView {
             root.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
 
-        // 日历头
-        let head = NSStackView(); head.spacing = 10
-        let prev = NSButton(title: "‹", target: self, action: #selector(prevMonth))
-        prev.bezelStyle = .rounded
-        let next = NSButton(title: "›", target: self, action: #selector(nextMonth))
-        next.bezelStyle = .rounded
-        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
-        titleLabel.isBezeled = false; titleLabel.drawsBackground = false
-        let today = NSButton(title: "今天", target: self, action: #selector(jumpToday))
-        today.bezelStyle = .rounded
-        today.controlSize = .small
-        let spacer = NSView()
-        head.addArrangedSubview(prev); head.addArrangedSubview(titleLabel); head.addArrangedSubview(spacer)
-        head.addArrangedSubview(today); head.addArrangedSubview(next)
-        root.addArrangedSubview(head)
+        // MARK: 日历卡片（月份头 + 星期头 + 日期网格）
+        card.translatesAutoresizingMaskIntoConstraints = false
+        let holder = NSView()
+        holder.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(card)
+        let cardWidth = card.widthAnchor.constraint(equalToConstant: 460)
+        cardWidth.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            card.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
+            card.topAnchor.constraint(equalTo: holder.topAnchor),
+            card.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
+            card.leadingAnchor.constraint(greaterThanOrEqualTo: holder.leadingAnchor),
+            card.trailingAnchor.constraint(lessThanOrEqualTo: holder.trailingAnchor),
+            cardWidth,
+        ])
+        root.addArrangedSubview(holder)
+        holder.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
-        // 星期头（周一起始）
-        let weekRow = NSStackView(); weekRow.distribution = .fillEqually
-        ["周一","周二","周三","周四","周五","周六","周日"].forEach {
-            weekRow.addArrangedSubview(UI.label(text: $0, font: .systemFont(ofSize: 12.5, weight: .medium),
-                                               color: .secondaryLabelColor, alignment: .center))
+        let inner = NSStackView()
+        inner.orientation = .vertical; inner.spacing = 6; inner.alignment = .leading
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(inner)
+        NSLayoutConstraint.activate([
+            inner.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
+            inner.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
+            inner.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
+            inner.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14),
+        ])
+
+        // 月份头：‹ 12月 › …… 2026年
+        let head = NSStackView(); head.orientation = .horizontal; head.spacing = 6
+        head.translatesAutoresizingMaskIntoConstraints = false
+        let prev = NSButton(title: "", target: self, action: #selector(prevMonth))
+        let next = NSButton(title: "", target: self, action: #selector(nextMonth))
+        for b in [prev, next] {
+            b.image = NSImage(systemSymbolName: b === prev ? "chevron.left" : "chevron.right",
+                              accessibilityDescription: nil)
+            b.bezelStyle = .inline
+            b.isBordered = false
+            b.contentTintColor = .secondaryLabelColor
+            b.imagePosition = .imageOnly
+            b.translatesAutoresizingMaskIntoConstraints = false
+            b.widthAnchor.constraint(equalToConstant: 20).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 20).isActive = true
         }
-        root.addArrangedSubview(weekRow)
+        monthLabel.font = .systemFont(ofSize: 18, weight: .semibold)
+        monthLabel.textColor = Theme.accentNS
+        monthLabel.isBezeled = false; monthLabel.drawsBackground = false
+        yearButton.isBordered = false
+        yearButton.bezelStyle = .inline
+        yearButton.font = .systemFont(ofSize: 17, weight: .semibold)
+        yearButton.contentTintColor = NSColor.labelColor.withAlphaComponent(0.78)
+        yearButton.target = self
+        yearButton.action = #selector(jumpToday)
+        yearButton.toolTip = "回到今天"
+        let headSpacer = NSView()
+        headSpacer.translatesAutoresizingMaskIntoConstraints = false
+        head.addArrangedSubview(prev)
+        head.addArrangedSubview(monthLabel)
+        head.addArrangedSubview(next)
+        head.addArrangedSubview(headSpacer)
+        head.addArrangedSubview(yearButton)
+        inner.addArrangedSubview(head)
+        head.widthAnchor.constraint(equalTo: inner.widthAnchor).isActive = true
+        NSLayoutConstraint.activate([
+            head.leadingAnchor.constraint(equalTo: inner.leadingAnchor),
+            head.trailingAnchor.constraint(equalTo: inner.trailingAnchor),
+            headSpacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 8),
+        ])
+
+        // 星期头（周日起始，与参考图一致）
+        let weekRow = NSStackView(); weekRow.distribution = .fillEqually
+        weekRow.translatesAutoresizingMaskIntoConstraints = false
+        ["日", "一", "二", "三", "四", "五", "六"].forEach {
+            weekRow.addArrangedSubview(UI.label(text: $0, font: .systemFont(ofSize: 13, weight: .medium),
+                                                color: .secondaryLabelColor, alignment: .center))
+        }
+        inner.addArrangedSubview(weekRow)
+        weekRow.widthAnchor.constraint(equalTo: inner.widthAnchor).isActive = true
+        weekRow.heightAnchor.constraint(equalToConstant: 20).isActive = true
 
         grid.orientation = .vertical
-        grid.spacing = 8
-        root.addArrangedSubview(grid)
+        grid.spacing = 2
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        inner.addArrangedSubview(grid)
+        grid.widthAnchor.constraint(equalTo: inner.widthAnchor).isActive = true
 
+        // MARK: 当日赛事列表
         list.orientation = .vertical; list.spacing = 0; list.alignment = .leading
         listHeaderLabel.font = SportStyle.section
         listHeaderLabel.textColor = .secondaryLabelColor
@@ -88,37 +182,13 @@ final class CalendarPanel: NSView {
         root.addArrangedSubview(list)
         list.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
-        NSLayoutConstraint.activate([
-            head.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            head.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            weekRow.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            weekRow.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            grid.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            grid.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-        ])
-
         renderGrid()
         renderList()
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private func jumpToNearest() {
-        let all = DataStore.shared.matches
-        guard let today = Calendar.current.date(bySettingHour: 0, minute: 0, second: 0, of: Date()) else { return }
-        var nearest: Match? = nil
-        var best = Double.greatestFiniteMagnitude
-        for m in all {
-            guard let d = DateFormatter.short.date(from: m.date ?? "") else { continue }
-            let diff = abs(d.timeIntervalSince(today))
-            if diff < best { best = diff; nearest = m }
-        }
-        if let n = nearest, let d = DateFormatter.short.date(from: n.date ?? "") {
-            let c = Calendar.current.dateComponents([.year, .month], from: d)
-            calY = c.year ?? 2026; calM = (c.month ?? 1) - 1
-        }
-    }
+    // MARK: - 选中逻辑
 
-    /// 从给定日期集合里挑离今天最近的一天（今天有赛事就直接今天）
     private func autoSelectDay(in days: Set<String>) -> String? {
         guard !days.isEmpty else { return nil }
         let fmt = DateFormatter.short
@@ -129,7 +199,6 @@ final class CalendarPanel: NSView {
             .min(by: { $0.1 < $1.1 })?.0
     }
 
-    /// 数据里离今天最近的一场（用于「当日暂无赛事」时给个去处）
     private func nearestEventDay() -> String? {
         autoSelectDay(in: DataStore.shared.eventDays)
     }
@@ -155,12 +224,33 @@ final class CalendarPanel: NSView {
         renderGrid(); renderList()
     }
 
+    // MARK: - 网格
+
+    /// 当天有哪几类赛事：足球蓝、篮球橙、乒乓球用各自的赛事主色（缺省紫）
+    private func dotColors(on day: String) -> [NSColor] {
+        var colors: [NSColor] = []
+        for m in DataStore.shared.matches(on: day) {
+            let c: NSColor
+            switch m.cat {
+            case "basketball": c = NSColor(srgbRed: 1.00, green: 0.62, blue: 0.08, alpha: 1)
+            default:           c = NSColor(srgbRed: 0.16, green: 0.52, blue: 1.00, alpha: 1)
+            }
+            if !colors.contains(where: { $0.hexString == c.hexString }) { colors.append(c) }
+        }
+        for e in DataStore.shared.ppEvents(on: day) {
+            let c = PpAccent.color(e.acc) ?? NSColor(srgbRed: 0.71, green: 0.36, blue: 0.95, alpha: 1)
+            if !colors.contains(where: { $0.hexString == c.hexString }) { colors.append(c) }
+        }
+        return Array(colors.prefix(3))
+    }
+
     private func renderGrid() {
         grid.removeAllArrangedSubviews()
-        titleLabel.stringValue = "\(calY)年\(calM + 1)月"
+        monthLabel.stringValue = "\(calM + 1)月"
+        yearButton.title = "\(calY)年"
         let first = DateComponents(year: calY, month: calM + 1, day: 1)
         let weekday = Calendar.current.component(.weekday, from: Calendar.current.date(from: first) ?? Date()) // 1=周日
-        let lead = (weekday + 6) % 7 // 周一起始
+        let lead = weekday - 1 // 周日起始
         let days = Calendar.current.range(of: .day, in: .month, for: Calendar.current.date(from: first) ?? Date())?.count ?? 30
         let todayKey = DateFormatter.short.string(from: Date())
 
@@ -168,70 +258,67 @@ final class CalendarPanel: NSView {
         for _ in 0..<lead { cells.append(NSView()) }
         for d in 1...days {
             let k = key(calY, calM, d)
-            let has = DataStore.shared.hasEvents(on: k)
-            let btn = NSButton(title: "\(d)", target: self, action: #selector(dayTapped(_:)))
-            btn.identifier = NSUserInterfaceItemIdentifier(k)
-            btn.bezelStyle = .regularSquare
-            btn.isBordered = false
             let isSel = k == selDay
             let isToday = k == todayKey
-            // 深色下把日期数字放大、并且不用「禁用态」置灰：
-            // 禁用会让标题灰到几乎读不出来，这里改成照样可点（点开显示「当日暂无赛事」）
-            btn.font = .systemFont(ofSize: 15, weight: (isSel || isToday) ? .semibold : .regular)
-            btn.contentTintColor = isSel ? .white : (has || isToday ? .labelColor : .secondaryLabelColor)
-            btn.isEnabled = true
+            let dots = dotColors(on: k)
+
             let cell = NSView()
-            // 选中日：主题色实底胶囊 + 白字，深色模式下一眼可辨
-            if isSel {
-                let pill = NSView()
-                pill.wantsLayer = true
-                pill.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.92).cgColor
-                pill.layer?.cornerRadius = 9
-                pill.translatesAutoresizingMaskIntoConstraints = false
-                cell.addSubview(pill)
-                NSLayoutConstraint.activate([
-                    pill.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
-                    pill.centerYAnchor.constraint(equalTo: cell.centerYAnchor, constant: -3),
-                    pill.widthAnchor.constraint(equalToConstant: 32),
-                    pill.heightAnchor.constraint(equalToConstant: 27),
-                ])
-            } else if isToday {
-                // 今天没被选中时补一圈细描边，仍然看得出是哪天
-                let ring = NSView()
-                ring.wantsLayer = true
-                ring.layer?.cornerRadius = 9
-                ring.layer?.borderWidth = 1
-                ring.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.55).cgColor
-                ring.translatesAutoresizingMaskIntoConstraints = false
-                cell.addSubview(ring)
-                NSLayoutConstraint.activate([
-                    ring.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
-                    ring.centerYAnchor.constraint(equalTo: cell.centerYAnchor, constant: -3),
-                    ring.widthAnchor.constraint(equalToConstant: 32),
-                    ring.heightAnchor.constraint(equalToConstant: 27),
-                ])
-            }
-            cell.addSubview(btn)
+            cell.translatesAutoresizingMaskIntoConstraints = false
+
+            // 日期数字（今天/选中日叠在实底圆形上）
+            let btn = NSButton(title: "\(d)", target: self, action: #selector(dayTapped(_:)))
+            btn.identifier = NSUserInterfaceItemIdentifier(k)
+            btn.bezelStyle = .inline
+            btn.isBordered = false
+            btn.focusRingType = .none
+            btn.font = .systemFont(ofSize: 19, weight: (isSel || isToday) ? .semibold : .medium)
+            btn.contentTintColor = (isSel || isToday) ? .white
+                : (DataStore.shared.hasEvents(on: k) ? .labelColor : NSColor.labelColor.withAlphaComponent(0.62))
             btn.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(btn)
             NSLayoutConstraint.activate([
                 btn.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
-                btn.centerYAnchor.constraint(equalTo: cell.centerYAnchor, constant: -3),
-                btn.heightAnchor.constraint(equalToConstant: 30),
+                btn.centerYAnchor.constraint(equalTo: cell.centerYAnchor, constant: -7),
+                btn.heightAnchor.constraint(equalToConstant: 26),
             ])
-            // 有赛事的日子画一个小圆点，翻月时一眼看出哪天有内容
-            if has {
-                let dot = NSView()
-                dot.wantsLayer = true
-                dot.layer?.backgroundColor = (isSel ? NSColor.white.withAlphaComponent(0.85)
-                                                    : NSColor.secondaryLabelColor.withAlphaComponent(0.8)).cgColor
-                dot.layer?.cornerRadius = 3
-                dot.translatesAutoresizingMaskIntoConstraints = false
-                cell.addSubview(dot)
+
+            if isSel || isToday {
+                let circle = NSView()
+                circle.wantsLayer = true
+                // 今天（非选中）：珊瑚橙实底；选中：主题色实底
+                circle.layer?.backgroundColor = (isSel ? NSColor.controlAccentColor
+                                                        : NSColor(srgbRed: 1.00, green: 0.38, blue: 0.33, alpha: 1)).cgColor
+                circle.layer?.cornerRadius = 17
+                circle.translatesAutoresizingMaskIntoConstraints = false
+                cell.addSubview(circle, positioned: .below, relativeTo: btn)
                 NSLayoutConstraint.activate([
-                    dot.widthAnchor.constraint(equalToConstant: 6),
-                    dot.heightAnchor.constraint(equalToConstant: 6),
-                    dot.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
-                    dot.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -5),
+                    circle.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
+                    circle.centerYAnchor.constraint(equalTo: cell.centerYAnchor, constant: -7),
+                    circle.widthAnchor.constraint(equalToConstant: 34),
+                    circle.heightAnchor.constraint(equalToConstant: 34),
+                ])
+            }
+
+            // 赛事圆点：最多 3 个，按足球/篮球/乒乓球的分类上色
+            if !dots.isEmpty {
+                let dotRow = NSStackView()
+                dotRow.orientation = .horizontal
+                dotRow.spacing = 3
+                dotRow.translatesAutoresizingMaskIntoConstraints = false
+                for c in dots {
+                    let dot = NSView()
+                    dot.wantsLayer = true
+                    dot.layer?.backgroundColor = c.cgColor
+                    dot.layer?.cornerRadius = 3
+                    dot.translatesAutoresizingMaskIntoConstraints = false
+                    dot.widthAnchor.constraint(equalToConstant: 6).isActive = true
+                    dot.heightAnchor.constraint(equalToConstant: 6).isActive = true
+                    dotRow.addArrangedSubview(dot)
+                }
+                cell.addSubview(dotRow)
+                NSLayoutConstraint.activate([
+                    dotRow.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
+                    dotRow.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -8),
                 ])
             }
             cells.append(cell)
@@ -251,14 +338,14 @@ final class CalendarPanel: NSView {
     private func addRow(_ rowViews: [NSView]) {
         let row = NSStackView()
         row.distribution = .fillEqually
-        row.spacing = 6
+        row.spacing = 0
         rowViews.forEach { row.addArrangedSubview($0) }
         row.translatesAutoresizingMaskIntoConstraints = false
         grid.addArrangedSubview(row)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: grid.leadingAnchor),
             row.trailingAnchor.constraint(equalTo: grid.trailingAnchor),
-            row.heightAnchor.constraint(equalToConstant: 52),
+            row.heightAnchor.constraint(equalToConstant: 54),
         ])
     }
 
@@ -267,6 +354,8 @@ final class CalendarPanel: NSView {
         selDay = (selDay == k) ? nil : k
         renderGrid(); renderList()
     }
+
+    // MARK: - 当日赛事
 
     private func renderList() {
         list.removeAllArrangedSubviews()
@@ -298,5 +387,13 @@ final class CalendarPanel: NSView {
                 line.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
             }
         }
+    }
+}
+
+private extension NSColor {
+    /// 用于按色去重（同类赛事只画一个点）
+    var hexString: String {
+        guard let c = usingColorSpace(.sRGB) else { return "\(self)" }
+        return String(format: "%02X%02X%02X", Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
     }
 }
