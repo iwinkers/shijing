@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.61"
+    static let appVersion = "1.62"
 }
 
 // MARK: - 根视图
@@ -508,13 +508,13 @@ struct NewsListView: View {
             ForEach(groups, id: \.0) { group in
                 Section(group.0) {
                     ForEach(group.1) { item in
-                        NewsRow(item: item, showCategory: showCategory)
+                        NewsRow(item: item, showCategory: showCategory, isSelected: selection == item.id)
                             .id(item.id)
                             .contentShape(Rectangle())
                             .onTapGesture { selection = item.id }
                             .listRowBackground(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(selection == item.id ? Color.primary.opacity(0.08) : Color.clear)
+                                    .fill(selection == item.id ? Color(nsColor: .selectedContentBackgroundColor) : Color.clear)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 3)
                             )
@@ -553,14 +553,24 @@ struct NewsListView: View {
 struct NewsRow: View {
     let item: NewsItem
     let showCategory: Bool
-    // 选中态改用淡主色底（见 listRowBackground），文字保持系统语义色
-    private var titleStyle: AnyShapeStyle { AnyShapeStyle(.primary) }
+    // 选中态用系统选中蓝（与 Finder / 列表原生选中同色），选中时文字转白，保证对比度
+    var isSelected: Bool = false
 
-    private var summaryStyle: AnyShapeStyle { AnyShapeStyle(.secondary) }
+    private var titleStyle: AnyShapeStyle {
+        AnyShapeStyle(isSelected ? Color.white : Color.primary)
+    }
 
-    private var metaStyle: AnyShapeStyle { AnyShapeStyle(.tertiary) }
+    private var summaryStyle: AnyShapeStyle {
+        AnyShapeStyle(isSelected ? Color.white.opacity(0.88) : Color.secondary)
+    }
 
-    private var dotStyle: AnyShapeStyle { AnyShapeStyle(.quaternary) }
+    private var metaStyle: AnyShapeStyle {
+        AnyShapeStyle(isSelected ? Color.white.opacity(0.78) : Color.secondary.opacity(0.75))
+    }
+
+    private var dotStyle: AnyShapeStyle {
+        AnyShapeStyle(isSelected ? Color.white.opacity(0.6) : Color.secondary.opacity(0.4))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
