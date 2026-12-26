@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.65"
+    static let appVersion = "1.66"
 }
 
 // MARK: - 根视图
@@ -68,7 +68,6 @@ struct RootView: View {
 
     private var sidebar: some View {
         SidebarView(selection: $selectedCategory)
-            .background(GlassBackground())
             .navigationSplitViewColumnWidth(232)
     }
 
@@ -78,28 +77,20 @@ struct RootView: View {
             sidebar
         } detail: {
             SportPanelRepresentable(key: selectedSport ?? "")
-                .background(GlassBackground())
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                 .navigationSplitViewColumnWidth(min: 360, ideal: 780, max: 1200)
         }
         .navigationSplitViewStyle(.balanced)
     }
 
+    /// 新闻栏目：两列（侧边栏 + 卡片流），中间那列列表抽屉已经删掉
     private var newsSplit: some View {
         NavigationSplitView {
             sidebar
-        } content: {
-            NewsListView(
-                items: visibleItems,
-                selection: $selectedItemID,
-                categoryTitle: listTitle,
-                showCategory: isSearching
-            )
-            .background(GlassBackground())
-            .navigationSplitViewColumnWidth(min: 320, ideal: 404, max: 500)
         } detail: {
-            DetailView(item: selectedItem)
-                .background(GlassBackground())
+            NewsStreamView(items: visibleItems, title: listTitle, showCategory: isSearching)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .navigationSplitViewColumnWidth(min: 480, ideal: 900, max: 2000)
         }
         .navigationSplitViewStyle(.balanced)
     }
@@ -311,6 +302,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
         .contentMargins(.top, 2, for: .scrollContent)
     }
 
@@ -766,6 +758,10 @@ struct ItemDetail: View {
 
 struct BlockView: View {
     let block: ContentBlock
+    /// 字号缩放（卡片流里用较小字号复用同一套排版）
+    var scale: CGFloat = 1
+    /// 是否画大节之间的分隔线
+    var showsDividers: Bool = true
 
     /// 整段只有一个链接（如「App Store 国区，12月23日」）时，渲染成可点的下载/打开按钮
     private var soleLink: (label: String, url: URL, isStore: Bool)? {
@@ -788,18 +784,20 @@ struct BlockView: View {
             switch block.kind {
             case .heading2:
                 VStack(alignment: .leading, spacing: 0) {
-                    Divider().padding(.top, 10)
-                    Text(rich(24, .bold))
-                        .padding(.top, 14)
-                        .padding(.bottom, 10)
+                    if showsDividers {
+                        Divider().padding(.top, 10)
+                    }
+                    Text(rich(24 * scale, .bold))
+                        .padding(.top, showsDividers ? 14 : 10)
+                        .padding(.bottom, 8)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
 
             case .heading3:
-                Text(rich(18.5, .semibold))
-                    .padding(.top, 22)
-                    .padding(.bottom, 6)
+                Text(rich(18.5 * scale, .semibold))
+                    .padding(.top, 16)
+                    .padding(.bottom, 5)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
 
@@ -814,17 +812,17 @@ struct BlockView: View {
                     .controlSize(.small)
                     .padding(.bottom, 12)
                 } else {
-                    Text(rich(17, .regular))
-                        .lineSpacing(8)
+                    Text(rich(17 * scale, .regular))
+                        .lineSpacing(6)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
-                        .padding(.bottom, 12)
+                        .padding(.bottom, 10)
                 }
 
             case .bullet:
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("•")
-                        .font(.system(size: 16))
+                        .font(.system(size: 16 * scale))
                         .foregroundStyle(.tertiary)
                     if let sole = soleLink {
                         Button {
@@ -835,8 +833,8 @@ struct BlockView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                     } else {
-                        Text(rich(17, .regular))
-                            .lineSpacing(7.5)
+                        Text(rich(17 * scale, .regular))
+                            .lineSpacing(6)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
                     }
