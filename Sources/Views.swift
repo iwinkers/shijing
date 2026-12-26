@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.68"
+    static let appVersion = "1.69"
 }
 
 // MARK: - 根视图
@@ -71,14 +71,21 @@ struct RootView: View {
             .navigationSplitViewColumnWidth(232)
     }
 
-    /// 体育栏目：两列（侧边栏 + 面板），不再保留第三列详情，也就没有「未选择内容」占位
+    /// 体育栏目：两列（侧边栏 + 面板），不再保留第三列详情，也就没有「未选择内容」占位。
+    /// 最新消息与新闻的「今日要闻」共用同一套卡片流，其余栏目仍是赛程面板。
     private var sportSplit: some View {
         NavigationSplitView {
             sidebar
         } detail: {
-            SportPanelRepresentable(key: selectedSport ?? "")
-                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-                .navigationSplitViewColumnWidth(min: 360, ideal: 780, max: 1200)
+            Group {
+                if selectedSport == "news" {
+                    SportNewsPage()
+                } else {
+                    SportPanelRepresentable(key: selectedSport ?? "")
+                }
+            }
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            .navigationSplitViewColumnWidth(min: 360, ideal: 780, max: 1200)
         }
         .navigationSplitViewStyle(.balanced)
     }
