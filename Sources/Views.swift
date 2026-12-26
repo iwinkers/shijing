@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.69"
+    static let appVersion = "1.70"
 }
 
 // MARK: - 根视图
@@ -426,7 +426,17 @@ struct BrandHeader: View {
 
     var body: some View {
         HStack(spacing: 11) {
-            BrandIcon(size: 40)
+            // 点左上角 App 图标直接打开设置面板（与菜单「同步设置…」同一入口）
+            Button {
+                NotificationCenter.default.post(name: .showSyncSettings, object: nil)
+            } label: {
+                BrandIcon(size: 40)
+                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .focusable(false)
+            .help("打开设置")
+            .accessibilityLabel("打开设置")
             VStack(alignment: .leading, spacing: 1) {
                 Text("市井")
                     .font(.system(size: 19.5, weight: .semibold))
