@@ -77,7 +77,11 @@ final class WindowStyle: ObservableObject {
             }
             if let c = w.contentView { walk(c, 1) }
         }
-        try? dump.write(toFile: "/tmp/hierarchy.txt", atomically: true, encoding: .utf8)
+        do {
+            try dump.write(toFile: NSHomeDirectory() + "/shijing_hierarchy.txt", atomically: true, encoding: .utf8)
+        } catch {
+            NSLog("SHIJING_DUMP hierarchy write failed: %@", error.localizedDescription)
+        }
         applySidebarOpacity(force: true)
         // 离屏渲染窗口内容，用于在锁屏/无显示时确认侧栏实色板真的画出来了
         for w in NSApp.windows where w.canBecomeMain {
@@ -85,7 +89,11 @@ final class WindowStyle: ObservableObject {
             guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { continue }
             root.cacheDisplay(in: root.bounds, to: rep)
             if let png = rep.representation(using: .png, properties: [:]) {
-                try? png.write(to: URL(fileURLWithPath: "/tmp/window.png"))
+                do {
+                    try png.write(to: URL(fileURLWithPath: NSHomeDirectory() + "/shijing_window.png"))
+                } catch {
+                    NSLog("SHIJING_DUMP png write failed: %@", error.localizedDescription)
+                }
             }
         }
     }
@@ -116,8 +124,9 @@ final class WindowStyle: ObservableObject {
             }
             plate.alphaValue = opacity
             for glass in glassViews(in: sidebar) {
-                glass.isHidden = opacity >= 0.995
-                glass.alphaValue = 1 - opacity
+                // 玻璃始终留一丝（12%），100% 也保留侧栏该有的通透质感，不会出现死平的色块
+                glass.isHidden = false
+                glass.alphaValue = 1 - 0.88 * opacity
             }
         }
     }

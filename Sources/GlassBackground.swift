@@ -32,8 +32,9 @@ final class GlassHostView: NSView {
     var material: NSVisualEffectView.Material = .underWindowBackground {
         didSet { fx.material = material }
     }
+    /// 玻璃上那层白的比例。深色下必须很轻，否则整窗被冲成脏灰（深色观感差的主因）。
     var tint: CGFloat = 0.5 {
-        didSet { tintView.layer?.backgroundColor = NSColor.white.withAlphaComponent(tint).cgColor }
+        didSet { applyTint() }
     }
 
     override init(frame frameRect: NSRect) {
@@ -54,8 +55,8 @@ final class GlassHostView: NSView {
         tintView.wantsLayer = true
         tintView.autoresizingMask = [.width, .height]
         tintView.frame = bounds
-        tintView.layer?.backgroundColor = NSColor.white.withAlphaComponent(tint).cgColor
         addSubview(tintView)
+        applyTint()
 
         token = NotificationCenter.default.addObserver(forName: WindowStyle.didChange,
                                                        object: nil,
@@ -72,6 +73,19 @@ final class GlassHostView: NSView {
 
     deinit {
         if let token { NotificationCenter.default.removeObserver(token) }
+    }
+
+    private func applyTint() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        // 深色：只留一点点白雾提亮玻璃，别把整窗压成灰；浅色：原来的 0.5 白让色阶接近应用搭
+        let alpha = dark ? min(tint * 0.18, 0.09) : tint
+        tintView.layer?.backgroundColor = NSColor.white.withAlphaComponent(alpha).cgColor
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyTint()
+        (subviews.compactMap { $0 as? SidebarPlateView }.first)?.needsDisplay = true
     }
 
     override func layout() {
@@ -105,8 +119,16 @@ final class SolidFillView: NSView {
 final class SidebarPlateView: NSView {
     override var isFlipped: Bool { true }
 
+    /// 深色用比窗口底色更浅一点的炭灰（死黑会显得脏），浅色用干净的浅灰
+    private var plateColor: NSColor {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return dark
+            ? NSColor(srgbRed: 0.148, green: 0.150, blue: 0.158, alpha: 1)
+            : NSColor(srgbRed: 0.930, green: 0.929, blue: 0.922, alpha: 1)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
+        plateColor.setFill()
         dirtyRect.fill()
     }
 
