@@ -426,6 +426,14 @@ final class RankPanel: NSView {
         guard let panel = ppPanel else { return }
         panel.removeAllArrangedSubviews()
         renderPp(panel)
+        // 各单项名单条数不同，换完要重算面板高度，否则外层还按旧高度拉伸，上方卡片会被挤下去
+        notifyHost()
+    }
+
+    /// 面板内容变化后请宿主重新量高
+    private func notifyHost() {
+        guard let scroll = enclosingScrollView else { return }
+        (scroll.superview as? SportPanelHost)?.panelContentChanged()
     }
 
     private func renderPp(_ panel: NSStackView) {
