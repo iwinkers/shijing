@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.60.6"
+    static let appVersion = "1.61"
 }
 
 // MARK: - 根视图
@@ -504,20 +504,19 @@ struct NewsListView: View {
     }
 
     var body: some View {
-        List(selection: $selection) {
+        List {
             ForEach(groups, id: \.0) { group in
                 Section(group.0) {
                     ForEach(group.1) { item in
                         NewsRow(item: item, showCategory: showCategory)
-                            .tag(item.id)
+                            .id(item.id)
+                            .contentShape(Rectangle())
+                            .onTapGesture { selection = item.id }
                             .listRowBackground(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(selection == item.id ? Theme.accent.opacity(0.15) : Color.clear)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                            .stroke(selection == item.id ? Theme.accent.opacity(0.35) : Color.clear, lineWidth: 1)
-                                    )
-                                    .padding(.vertical, 2)
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(selection == item.id ? Color.primary.opacity(0.08) : Color.clear)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
                             )
                             .contextMenu {
                                 if store.isRead(item.stableKey) {
@@ -595,7 +594,8 @@ struct NewsRow: View {
             .font(.system(size: 12))
             .foregroundStyle(metaStyle)
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 4)
         .contentShape(Rectangle())
     }
 
