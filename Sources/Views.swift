@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.63.1"
+    static let appVersion = "1.63.2"
 }
 
 // MARK: - 根视图
@@ -506,37 +506,38 @@ struct NewsListView: View {
     var body: some View {
         List {
             ForEach(groups, id: \.0) { group in
-                Section {
-                    ForEach(group.1) { item in
-                        NewsRow(item: item, showCategory: showCategory, isSelected: selection == item.id)
-                            .id(item.id)
-                            .contentShape(Rectangle())
-                            .onTapGesture { selection = item.id }
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(selection == item.id ? Color(nsColor: .selectedContentBackgroundColor) : Color.clear)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 3)
-                            )
-                            .contextMenu {
-                                if store.isRead(item.stableKey) {
-                                    Button("标为未读") { store.markUnread(item.stableKey) }
-                                } else {
-                                    Button("标为已读") { store.markRead(item.stableKey) }
-                                }
+                // 日期头当普通行来排：不用 Section header，系统就不会在它下面画分隔线，
+                // 也不会在置顶时额外叠一条（首组曾出现两条细线）
+                Text(group.0)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
+                    .padding(.top, 10)
+                    .padding(.bottom, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6))
+                    .listRowBackground(Color(nsColor: .textBackgroundColor))
+
+                ForEach(group.1) { item in
+                    NewsRow(item: item, showCategory: showCategory, isSelected: selection == item.id)
+                        .id(item.id)
+                        .contentShape(Rectangle())
+                        .onTapGesture { selection = item.id }
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(selection == item.id ? Color(nsColor: .selectedContentBackgroundColor) : Color.clear)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                        )
+                        .contextMenu {
+                            if store.isRead(item.stableKey) {
+                                Button("标为未读") { store.markUnread(item.stableKey) }
+                            } else {
+                                Button("标为已读") { store.markRead(item.stableKey) }
                             }
-                    }
-                } header: {
-                    // 只留系统分组分隔线那一条：不再自绘，避免与系统线叠加成两条细线
-                    Text(group.0)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 4)
-                        .padding(.bottom, 8)
-                        .padding(.top, 6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textCase(nil)
+                        }
                 }
             }
         }
