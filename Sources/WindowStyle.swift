@@ -124,14 +124,12 @@ final class WindowStyle: ObservableObject {
             }
             let dark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             // 深色：玻璃整层关掉（否则采到亮壁纸把侧栏洗灰），侧栏亮度由滑杆控制的实色板决定
-            plate.alphaValue = dark ? max(opacity, 0.18) : opacity
+            plate.alphaValue = opacity
+            // 侧栏玻璃里包着侧栏内容，不能整层藏掉（会连内容一起消失）；
+            // 深色下窗口已是实底，玻璃采到的是窗口内的深色，自然不会再被亮壁纸洗灰
             for glass in glassViews(in: sidebar) {
-                if dark {
-                    glass.isHidden = true
-                } else {
-                    glass.isHidden = false
-                    glass.alphaValue = 1 - 0.88 * opacity
-                }
+                glass.isHidden = false
+                glass.alphaValue = dark ? 1 : 1 - 0.88 * opacity
             }
         }
     }
