@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.75.0"
+    static let appVersion = "1.75.1"
 }
 
 // MARK: - 根视图
@@ -344,8 +344,14 @@ struct GlassCard: ViewModifier {
             // 浅色用系统液态玻璃
             content.glassEffect(.regular, in: .rect(cornerRadius: corner))
         } else if #available(macOS 26.0, *) {
-            // 深色不用背后玻璃（会采到亮桌面把卡片洗成浅灰），改用系统 in-window 材料
-            content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
+            // 深色不用背后玻璃（会采到亮桌面把卡片洗成浅灰），改用系统 in-window 材料；
+            // 再补一条极淡的描边，卡片和窗口底色才分得开
+            content
+                .background(.thickMaterial, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.8)
+                )
         } else {
             content
                 .background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(Theme.cardFill))
