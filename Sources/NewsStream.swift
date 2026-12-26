@@ -85,22 +85,26 @@ struct StreamCard: View {
     private var hasMore: Bool { totalChars > Self.collapsedCharBudget }
 
     /// 把一段过长的正文按字数裁到 limit，末尾接省略号
+    /// 尽量断在句号/分号处，避免出现「《20…」这种半截括注
     private func clipped(_ block: ContentBlock, limit: Int) -> ContentBlock {
-        var remaining = max(limit, 16)
-        var runs: [InlineRun] = []
-        for run in block.runs {
-            if remaining <= 0 { break }
-            if run.text.count <= remaining {
-                runs.append(run)
-                remaining -= run.text.count
-            } else {
-                runs.append(InlineRun(text: String(run.text.prefix(remaining)) + "…",
-                                      link: run.link,
-                                      bold: run.bold))
-                remaining = 0
+        let kept = String(block.text.prefix(max(limit, 16)))
+        var cut = kept
+        if let idx = cut.lastIndex(where: { "。；！？".contains($0) }),
+           cut.distance(from: cut.startIndex, to: idx) >= cut.count / 2 {
+            cut = String(cut[cut.startIndex...idx])
+        } else {
+            // 截断处若正卡在未闭合的括号/引号里（如「《20…」），退回到开括号之前
+            let openers: [Character] = ["《", "（", "“", "「", "『", "("]
+            if let open = cut.lastIndex(where: { openers.contains($0) }),
+               cut.distance(from: cut.index(after: open), to: cut.endIndex) <= 24 {
+                cut = String(cut[cut.startIndex..<open])
             }
+            let trailing: Set<Character> = ["《", "（", "“", "「", "『", ",", "，", "、", "：", ":", "；", " ", "．", "."]
+            while let last = cut.last, trailing.contains(last) { cut.removeLast() }
         }
-        return ContentBlock(kind: .paragraph, runs: runs, href: nil)
+        return ContentBlock(kind: .paragraph,
+                            runs: [InlineRun(text: cut + "…")],
+                            href: nil)
     }
 
     private var dateText: String {

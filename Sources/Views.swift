@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.73.1"
+    static let appVersion = "1.74"
 }
 
 // MARK: - 根视图
@@ -773,11 +773,18 @@ struct BlockView: View {
                 }
 
             case .heading3:
-                Text(rich(18.5 * scale, .semibold))
-                    .padding(.top, 16)
-                    .padding(.bottom, 5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(Theme.accent.opacity(0.75))
+                        .frame(width: 3, height: 18.5 * scale + 1)
+                        .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 18.5 * scale * 0.9 }
+                    Text(rich(18.5 * scale, .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 16)
+                .padding(.bottom, 5)
 
             case .paragraph:
                 if let sole = soleLink {
@@ -790,11 +797,9 @@ struct BlockView: View {
                     .controlSize(.small)
                     .padding(.bottom, 12)
                 } else {
-                    Text(rich(17 * scale, .regular))
-                        .lineSpacing(6)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .padding(.bottom, 10)
+                    // 一段正文里常混着【小标题】、1. 2. 3. 条目和裸链接，
+                    // 交给 BodyTextView 拆成小标题 / 段落 / 编号 / 链接胶囊
+                    BodyTextView(text: block.text, size: 17 * scale)
                 }
 
             case .bullet:
