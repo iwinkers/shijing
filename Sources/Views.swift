@@ -8,7 +8,7 @@ enum Theme {
     static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
     static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.62"
+    static let appVersion = "1.62.1"
 }
 
 // MARK: - 根视图
@@ -506,12 +506,13 @@ struct NewsListView: View {
     var body: some View {
         List {
             ForEach(groups, id: \.0) { group in
-                Section(group.0) {
+                Section {
                     ForEach(group.1) { item in
                         NewsRow(item: item, showCategory: showCategory, isSelected: selection == item.id)
                             .id(item.id)
                             .contentShape(Rectangle())
                             .onTapGesture { selection = item.id }
+                            .listRowSeparator(.hidden)
                             .listRowBackground(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .fill(selection == item.id ? Color(nsColor: .selectedContentBackgroundColor) : Color.clear)
@@ -526,7 +527,23 @@ struct NewsListView: View {
                                 }
                             }
                     }
+                } header: {
+                    // 自己画唯一一条分线：系统分组分隔线 + 列表顶边线叠在一起时会出现两条细线
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(group.0)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, 4)
+                            .padding(.bottom, 7)
+                        Rectangle()
+                            .fill(Color(nsColor: .separatorColor))
+                            .frame(height: 1)
+                            .padding(.leading, 4)
+                    }
+                    .padding(.top, 6)
+                    .textCase(nil)
                 }
+                .listSectionSeparator(.hidden)
             }
         }
         .listStyle(.inset)
