@@ -344,29 +344,91 @@ final class PpPanel: NSView {
         guard index >= 0, index < groups.count else { return }
         group = groups[index].key
         render()
+        notifyHost()
+    }
+
+    private var groupName: String {
+        groups.first { $0.key == group }?.name ?? ""
     }
 
     private func render() {
         list.removeAllArrangedSubviews()
         let items = DataStore.shared.ppEvents(group: group)
-            .sorted { ($0.start ?? "") > ($1.start ?? "") }
+            .sorted { ($0.start ?? "") < ($1.start ?? "") }
         guard !items.isEmpty else {
             list.addArrangedSubview(UI.label(text: "该分组暂无赛事", color: .secondaryLabelColor))
             return
         }
-        let groups2 = groupedByDay(items, date: { $0.start })
-        for (gi, g) in groups2.enumerated() {
-            if gi > 0 {
-                let gap = NSView()
-                gap.translatesAutoresizingMaskIntoConstraints = false
-                gap.heightAnchor.constraint(equalToConstant: 1).isActive = true
-                list.addArrangedSubview(gap)
-            }
-            list.addFullWidth(SportList.sectionHeader(SportList.dayTitle(g.key.isEmpty ? nil : g.key)))
-            for (i, e) in g.items.enumerated() {
-                addRow(list, PpCardView(pp: e) { self.onOpen(e) }, last: i == g.items.count - 1)
+
+        // 与足/篮赛程一致：分「正在进行 / 即将开始 / 已结束」三段，卡片式排版
+        var live: [PpEvent] = [], upcoming: [PpEvent] = [], done: [PpEvent] = []
+        for e in items {
+            switch DataStore.ppStatus(e).label {
+            case "进行中": live.append(e)
+            case "即将开始": upcoming.append(e)
+            default: done.append(e)
             }
         }
+        let endKey: (PpEvent) -> String = { $0.end ?? $0.start ?? "" }
+        done.sort { endKey($0) > endKey($1) }
+
+        let sections: [(String, [PpEvent], String?)] = [
+            ("正在进行", live, nil),
+            ("即将开始", upcoming, "按开始日期顺序"),
+            ("已结束", done, "最近的排最前"),
+        ]
+        var first = true
+        for (title, list_, hint) in sections where !list_.isEmpty {
+            if !first {
+                let gap = NSView()
+                gap.translatesAutoresizingMaskIntoConstraints = false
+                gap.heightAnchor.constraint(equalToConstant: 12).isActive = true
+                list.addArrangedSubview(gap)
+            }
+            first = false
+            list.addFullWidth(sectionHeader(title, count: list_.count, hint: hint))
+            for (i, e) in list_.enumerated() {
+                list.addFullWidth(PpScheduleCardView(pp: e, group: groupName) { self.onOpen(e) })
+                if i < list_.count - 1 {
+                    let gap = NSView()
+                    gap.translatesAutoresizingMaskIntoConstraints = false
+                    gap.heightAnchor.constraint(equalToConstant: 9).isActive = true
+                    list.addArrangedSubview(gap)
+                }
+            }
+        }
+    }
+
+    /// 分段标题：「即将开始 3 项」+ 右侧提示
+    private func sectionHeader(_ title: String, count: Int, hint: String?) -> NSView {
+        let holder = NSView()
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.alignment = .firstBaseline
+        row.spacing = 6
+        row.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(row)
+
+        row.addArrangedSubview(UI.label(text: title, font: .systemFont(ofSize: 15, weight: .semibold)))
+        row.addArrangedSubview(UI.label(text: "\(count) 项", font: .systemFont(ofSize: 12), color: .tertiaryLabelColor))
+        if let hint, !hint.isEmpty {
+            let spacer = NSView()
+            spacer.translatesAutoresizingMaskIntoConstraints = false
+            spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+            row.addArrangedSubview(spacer)
+            row.addArrangedSubview(UI.label(text: hint, font: .systemFont(ofSize: 11), color: .tertiaryLabelColor, alignment: .right))
+        }
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 2),
+            row.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -2),
+            row.topAnchor.constraint(equalTo: holder.topAnchor, constant: 10),
+            row.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -8),
+        ])
+        return holder
+    }
+
+    private func notifyHost() {
+        (enclosingScrollView?.superview as? SportPanelHost)?.panelContentChanged()
     }
 }
 

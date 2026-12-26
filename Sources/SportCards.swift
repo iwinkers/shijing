@@ -277,6 +277,173 @@ final class PpCardView: SportRowView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
+// MARK: - 乒乓球赛程卡（参照足/篮赛程卡：左日期块、中赛事信息、右状态与赛期）
+
+final class PpScheduleCardView: NSView {
+    private let model: PpEvent
+    private var onClick: (() -> Void)?
+    private var hovered = false { didSet { applyLook() } }
+    private let card = NSView()
+    private static let cardRadius: CGFloat = 14
+
+    private func applyLook() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let fill = dark ? NSColor.white.withAlphaComponent(hovered ? 0.10 : 0.055)
+                            : (hovered ? NSColor(white: 0.96, alpha: 1) : .white)
+            let border = dark ? NSColor.white.withAlphaComponent(hovered ? 0.16 : 0.10)
+                              : NSColor.black.withAlphaComponent(0.09)
+            card.layer?.cornerRadius = Self.cardRadius
+            card.layer?.backgroundColor = fill.cgColor
+            card.layer?.borderWidth = 1
+            card.layer?.borderColor = border.cgColor
+            card.layer?.shadowColor = NSColor.black.cgColor
+            card.layer?.shadowOpacity = (dark || hovered) && hovered ? 0.22 : 0
+            card.layer?.shadowRadius = hovered ? 10 : 0
+            card.layer?.shadowOffset = CGSize(width: 0, height: -2)
+        }
+    }
+
+    init(pp: PpEvent, group: String, onTap: @escaping () -> Void) {
+        self.model = pp
+        super.init(frame: .zero)
+        self.onClick = onTap
+        wantsLayer = true
+
+        card.wantsLayer = true
+        card.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(card)
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: trailingAnchor),
+            card.topAnchor.constraint(equalTo: topAnchor),
+            card.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+
+        let st = DataStore.ppStatus(pp)
+        let live = st.label == "进行中"
+
+        // 左：开赛日期块（跨天赛事再标一行「至 x/x」）
+        let (md, wk) = UI.splitDate(pp.start)
+        let (emd, _) = UI.splitDate(pp.end)
+        let dateBox = NSView()
+        dateBox.wantsLayer = true
+        dateBox.layer?.cornerRadius = 10
+        dateBox.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor
+        dateBox.translatesAutoresizingMaskIntoConstraints = false
+        let dateStack = NSStackView()
+        dateStack.orientation = .vertical
+        dateStack.alignment = .centerX
+        dateStack.spacing = 1
+        dateStack.translatesAutoresizingMaskIntoConstraints = false
+        dateStack.addArrangedSubview(UI.label(text: md, font: .systemFont(ofSize: 17, weight: .semibold), color: .controlAccentColor, alignment: .center))
+        dateStack.addArrangedSubview(UI.label(text: wk, font: .systemFont(ofSize: 10.5), color: .secondaryLabelColor, alignment: .center))
+        if !emd.isEmpty, emd != md {
+            dateStack.addArrangedSubview(UI.label(text: "至 " + emd, font: .systemFont(ofSize: 9.5), color: .tertiaryLabelColor, alignment: .center))
+        }
+        dateBox.addSubview(dateStack)
+        NSLayoutConstraint.activate([
+            dateBox.widthAnchor.constraint(equalToConstant: 58),
+            dateBox.heightAnchor.constraint(greaterThanOrEqualToConstant: 54),
+            dateStack.centerXAnchor.constraint(equalTo: dateBox.centerXAnchor),
+            dateStack.centerYAnchor.constraint(equalTo: dateBox.centerYAnchor),
+            dateStack.topAnchor.constraint(greaterThanOrEqualTo: dateBox.topAnchor, constant: 8),
+            dateStack.bottomAnchor.constraint(lessThanOrEqualTo: dateBox.bottomAnchor, constant: -8),
+        ])
+
+        // 中：标签行 / 赛事名 / 场馆 / 备注 / 决赛
+        let tagRow = NSStackView()
+        tagRow.orientation = .horizontal
+        tagRow.alignment = .centerY
+        tagRow.spacing = 6
+        tagRow.addArrangedSubview(UI.badge(text: "乒乓球",
+                                          color: .controlAccentColor,
+                                          bg: NSColor.controlAccentColor.withAlphaComponent(0.16)))
+        if !group.isEmpty {
+            tagRow.addArrangedSubview(UI.label(text: group, font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, lines: 1))
+        }
+        if let acc = pp.acc, !acc.isEmpty {
+            tagRow.addArrangedSubview(UI.label(text: acc, font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor, lines: 1))
+        }
+
+        let titleLabel = UI.label(text: pp.name ?? "", font: .systemFont(ofSize: 15, weight: .semibold), lines: 2)
+        let venueLabel = UI.label(text: pp.venue, font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, lines: 2)
+        let noteLabel = UI.label(text: SportText.clip(pp.note ?? "", 90), font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor, lines: 2)
+        let finalsText = (pp.finals ?? []).compactMap { $0.label }.joined(separator: "；")
+        let finalsLabel = UI.label(text: finalsText.isEmpty ? "" : "决赛：" + SportText.clip(finalsText, 80),
+                                   font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor, lines: 2)
+
+        let main = NSStackView()
+        main.orientation = .vertical
+        main.alignment = .leading
+        main.spacing = 4
+        main.addArrangedSubview(tagRow)
+        main.addArrangedSubview(titleLabel)
+        if !(pp.venue ?? "").isEmpty { main.addArrangedSubview(venueLabel) }
+        if !(pp.note ?? "").isEmpty { main.addArrangedSubview(noteLabel) }
+        if !finalsText.isEmpty { main.addArrangedSubview(finalsLabel) }
+
+        // 右：状态 + 赛期
+        let side = NSStackView()
+        side.orientation = .vertical
+        side.alignment = .trailing
+        side.spacing = 2
+        side.translatesAutoresizingMaskIntoConstraints = false
+        side.setContentHuggingPriority(.required, for: .horizontal)
+        side.setContentCompressionResistancePriority(.required, for: .horizontal)
+        side.addArrangedSubview(UI.label(text: st.label,
+                                        font: .systemFont(ofSize: 13, weight: .semibold),
+                                        color: live ? .systemRed : .secondaryLabelColor,
+                                        alignment: .right))
+        let rangeText: String = {
+            if md.isEmpty { return "" }
+            return emd.isEmpty || emd == md ? md : "\(md) – \(emd)"
+        }()
+        if !rangeText.isEmpty {
+            side.addArrangedSubview(UI.label(text: rangeText, font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor, alignment: .right))
+        }
+
+        let row = NSStackView(views: [dateBox, main, side])
+        row.orientation = .horizontal
+        row.alignment = .top
+        row.spacing = 12
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.distribution = .fill
+        row.setCustomSpacing(14, after: dateBox)
+        main.setContentHuggingPriority(NSLayoutConstraint.Priority(249), for: .horizontal)
+        main.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        card.addSubview(row)
+
+        for l in [titleLabel, venueLabel, noteLabel, finalsLabel] {
+            l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+            row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+            row.topAnchor.constraint(equalTo: card.topAnchor, constant: 13),
+            row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -13),
+            main.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
+        ])
+
+        applyLook()
+        addTrackingArea(NSTrackingArea(rect: .zero,
+                                       options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyLook()
+    }
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+    override func mouseUp(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if bounds.contains(p) { onClick?() }
+    }
+}
+
 // MARK: - 世界排名
 
 final class RankCardView: SportRowView {
