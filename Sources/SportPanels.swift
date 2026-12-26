@@ -68,17 +68,77 @@ private func addFixedWidthRow(_ list: NSStackView, _ view: NSView, last: Bool, s
     }
 }
 
+/// 给要挂进列表的一行单独量身高：钉一个确定宽度排一次，只量这一行。
+/// 直接对整张面板 fittingSize 会随行数越来越慢（滚到后面一次补批要 100ms 以上），
+/// 而补批都是往尾部追加，容器高度只需要按增量长高。
+/// 在挂进列表之前先单独量：视图还游离在窗口外，求解器只解这一棵小树，
+/// 挂进列表后再量会把整条列表（几十行）一起卷进约束求解，越滚越慢。
+private func measureDetached(_ v: NSView, width: CGFloat) -> CGFloat {
+    guard width > 1 else { return 0 }
+    v.translatesAutoresizingMaskIntoConstraints = false
+    let tmp = v.widthAnchor.constraint(equalToConstant: width)
+    tmp.isActive = true
+    v.layoutSubtreeIfNeeded()
+    let h = v.fittingSize.height
+    tmp.isActive = false
+    return max(h, 1)
+}
+
+/// 长列表专用：按已量好的行高手动排布，不走 Auto Layout 堆栈。
+/// NSStackView 每插一行都会把整棵约束树重新求解一次（几十行时单次要几十毫秒），
+/// 这里行高由面板增量量好，layout 只做一次 y 累加的 frame 赋值。
+final class SportManualList: NSView {
+    private struct Row { let view: NSView; let height: CGFloat; let width: CGFloat? }
+    private var rows: [Row] = []
+    override var isFlipped: Bool { true }
+
+    var contentHeight: CGFloat { rows.reduce(0) { $0 + $1.height } }
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: contentHeight)
+    }
+
+    func append(_ v: NSView, height: CGFloat, width: CGFloat? = nil) {
+        v.translatesAutoresizingMaskIntoConstraints = true
+        rows.append(Row(view: v, height: height, width: width))
+        addSubview(v)
+        // 先给一个暂定位置，真正的 y 由 layout 统一排
+        let w = width.map { min($0, bounds.width) } ?? bounds.width
+        v.frame = NSRect(x: 0, y: 0, width: w, height: height)
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+    }
+
+    func clearRows() {
+        for r in rows { r.view.removeFromSuperview() }
+        rows = []
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        var y: CGFloat = 0
+        for r in rows {
+            let w = r.width.map { min($0, bounds.width) } ?? bounds.width
+            r.view.frame = NSRect(x: 0, y: y, width: w, height: r.height)
+            y += r.height
+        }
+    }
+}
+
 // MARK: - 新闻面板
 
 final class NewsPanel: NSView, GrowableSportPanel {
     private let onOpen: (News) -> Void
     private var filter = "全部"
-    private let list = NSStackView()
+    private let list = SportManualList()
     private let cats = ["全部", "男足", "男篮", "女足", "女篮", "U系列", "乒乓球", "海外球员"]
     private var nodes: [SportNode] = []
     private var rendered = 0
-    /// 每批条数逐步放大：开头小批量保证切换秒开，越往下布局代价越高、越不该频繁补
+    /// 首屏一次铺 18 条（骨架先出，真面板建好直接换上）；往下滚动每次只补 3 条，
+    /// 补齐代价拆到多帧，避免滚到补批位置时整帧卡 50ms 以上
     private var batch = 18
+    private var chunk = 3
 
     init(onOpen: @escaping (News) -> Void) {
         self.onOpen = onOpen
@@ -100,9 +160,7 @@ final class NewsPanel: NSView, GrowableSportPanel {
         seg.onSelect = { [weak self] i in self?.chipChanged(i) }
         centerChips(seg, in: root)
 
-        list.orientation = .vertical
-        list.alignment = .leading
-        list.spacing = 0
+        list.translatesAutoresizingMaskIntoConstraints = false
         root.addArrangedSubview(list)
         list.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         render()
@@ -125,12 +183,14 @@ final class NewsPanel: NSView, GrowableSportPanel {
     }
 
     private func render() {
-        list.removeAllArrangedSubviews()
+        list.clearRows()
         let items = filtered()
         rendered = 0
         nodes = []
         guard !items.isEmpty else {
-            list.addArrangedSubview(UI.label(text: "该分类暂无最新消息", color: .secondaryLabelColor))
+            let v = UI.label(text: "该分类暂无最新消息", color: .secondaryLabelColor)
+            let h = measureDetached(v, width: SportStyle.newsWidth)
+            list.append(v, height: h)
             return
         }
         for g in groupedByDay(items, date: { $0.date }) {
@@ -140,31 +200,40 @@ final class NewsPanel: NSView, GrowableSportPanel {
         appendBatch()
     }
 
-    private func appendBatch() {
+    @discardableResult
+    private func appendBatch() -> CGFloat {
         let start = rendered
-        let end = min(rendered + batch, nodes.count)
-        batch = min(batch + 10, 48)
-        guard start < end else { return }
+        let step = batch > 0 ? batch : chunk
+        let end = min(rendered + step, nodes.count)
+        batch = 0
+        guard start < end else { return 0 }
+        let rowW = list.frame.width > 1 ? list.frame.width : max(bounds.width, SportStyle.newsWidth)
+        var added: CGFloat = 0
         for i in start..<end {
             switch nodes[i] {
             case .day(let key):
-                list.addFullWidth(SportList.sectionHeader(SportList.dayTitle(key.isEmpty ? nil : key)))
+                let v = SportList.sectionHeader(SportList.dayTitle(key.isEmpty ? nil : key))
+                let h = measureDetached(v, width: rowW)
+                list.append(v, height: h)
+                added += h
             case .news(let n):
-                var isLastOfDay = true
-                if i + 1 < nodes.count, case .day = nodes[i + 1] { isLastOfDay = true } else if i + 1 < nodes.count { isLastOfDay = false }
-                addFixedWidthRow(list, NewsCardView(news: n, hero: i == start && rendered == 0) { self.onOpen(n) }, last: isLastOfDay, separator: false)
+                let cardW = min(rowW, SportStyle.newsWidth)
+                let v = NewsCardView(news: n, hero: i == start && rendered == 0) { self.onOpen(n) }
+                let h = measureDetached(v, width: cardW)
+                list.append(v, height: h, width: SportStyle.newsWidth)
+                added += h
             default:
                 break
             }
         }
         rendered = end
+        return added
     }
 
-    /// 滚动到接近底部时补一批
-    func growIfNeeded() -> Bool {
-        guard rendered < nodes.count else { return false }
-        appendBatch()
-        return true
+    /// 滚动到接近底部时补一批：返回这一批新增的高度
+    func growIfNeeded() -> CGFloat {
+        guard rendered < nodes.count else { return 0 }
+        return appendBatch()
     }
 
     private func notifyHost() {
@@ -178,12 +247,13 @@ final class SchedulePanel: NSView, GrowableSportPanel {
     private let nav: String
     private let onOpen: (Match) -> Void
     private let root = NSStackView()
-    private let list = NSStackView()
+    private let list = SportManualList()
     private var squadKey: String?
     /// 分批渲染状态：一次只铺 batch 张卡片，滚动接近底部再补
     private var nodes: [SportListNode] = []
     private var renderedCount = 0
     private var batch = 10
+    private var chunk = 3
     private var squadDone = false
 
     init(nav: String, onOpen: @escaping (Match) -> Void) {
@@ -201,9 +271,7 @@ final class SchedulePanel: NSView, GrowableSportPanel {
             root.topAnchor.constraint(equalTo: topAnchor),
             root.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
-        list.orientation = .vertical
-        list.alignment = .leading
-        list.spacing = 0
+        list.translatesAutoresizingMaskIntoConstraints = false
         root.addArrangedSubview(list)
         list.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         render()
@@ -211,10 +279,11 @@ final class SchedulePanel: NSView, GrowableSportPanel {
     required init?(coder: NSCoder) { fatalError() }
 
     private func render() {
-        list.removeAllArrangedSubviews()
+        list.clearRows()
         let data = DataStore.shared.matches(for: nav)
         guard !data.isEmpty else {
-            list.addArrangedSubview(UI.label(text: "暂无赛程数据", color: .secondaryLabelColor))
+            let v = UI.label(text: "暂无赛程数据", color: .secondaryLabelColor)
+            list.append(v, height: measureDetached(v, width: max(bounds.width, 320)))
             renderSquad()
             return
         }
@@ -257,36 +326,45 @@ final class SchedulePanel: NSView, GrowableSportPanel {
         appendBatch()
     }
 
-    private func appendBatch() {
-        let end = min(renderedCount + batch, nodes.count)
-        guard renderedCount < end else { return }
+    @discardableResult
+    private func appendBatch() -> CGFloat {
+        let step = batch > 0 ? batch : chunk
+        let end = min(renderedCount + step, nodes.count)
+        batch = 0
+        guard renderedCount < end else { return 0 }
+        let rowW = list.frame.width > 1 ? list.frame.width : max(bounds.width, 320)
+        var added: CGFloat = 0
         for i in renderedCount..<end {
             switch nodes[i] {
             case .gap(let h):
                 let gap = NSView()
-                gap.translatesAutoresizingMaskIntoConstraints = false
-                gap.heightAnchor.constraint(equalToConstant: h).isActive = true
-                list.addArrangedSubview(gap)
+                list.append(gap, height: h)
+                added += h
             case .header(let title, let count, let hint):
-                list.addFullWidth(sectionHeader(title, count: count, hint: hint))
+                let v = sectionHeader(title, count: count, hint: hint)
+                let h = measureDetached(v, width: rowW)
+                list.append(v, height: h)
+                added += h
             case .match(let m):
-                list.addFullWidth(ScheduleCardView(match: m) { self.onOpen(m) })
+                let v = ScheduleCardView(match: m) { self.onOpen(m) }
+                let h = measureDetached(v, width: rowW)
+                list.append(v, height: h)
+                added += h
             case .pp:
                 break
             }
         }
         renderedCount = end
-        batch = min(batch + 6, 36)
         if renderedCount >= nodes.count, !squadDone {
             squadDone = true
             renderSquad()
         }
+        return added
     }
 
-    func growIfNeeded() -> Bool {
-        guard renderedCount < nodes.count else { return false }
-        appendBatch()
-        return true
+    func growIfNeeded() -> CGFloat {
+        guard renderedCount < nodes.count else { return 0 }
+        return appendBatch()
     }
 
     /// 分段标题：「即将开始 3 场」+ 右侧提示，与网页版赛程一致
@@ -332,12 +410,13 @@ final class SchedulePanel: NSView, GrowableSportPanel {
 final class PpPanel: NSView, GrowableSportPanel {
     private let onOpen: (PpEvent) -> Void
     private var group = "wtt"
-    private let list = NSStackView()
+    private let list = SportManualList()
     private let groups: [(key: String, name: String)] = [("wtt", "WTT"), ("majors", "三大赛"), ("asianall", "世青赛、亚洲赛事")]
     /// 分批渲染状态（乒乓球赛事同样按段铺卡，先铺一屏再补）
     private var nodes: [SportListNode] = []
     private var renderedCount = 0
     private var batch = 10
+    private var chunk = 3
 
     init(onOpen: @escaping (PpEvent) -> Void) {
         self.onOpen = onOpen
@@ -355,7 +434,7 @@ final class PpPanel: NSView, GrowableSportPanel {
         let seg = GlassChipsBar(titles: groups.map { $0.name }, selected: 0)
         seg.onSelect = { [weak self] i in self?.groupChanged(i) }
         centerChips(seg, in: root)
-        list.orientation = .vertical; list.alignment = .leading; list.spacing = 0
+        list.translatesAutoresizingMaskIntoConstraints = false
         root.addArrangedSubview(list)
         list.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         render()
@@ -374,11 +453,12 @@ final class PpPanel: NSView, GrowableSportPanel {
     }
 
     private func render() {
-        list.removeAllArrangedSubviews()
+        list.clearRows()
         let items = DataStore.shared.ppEvents(group: group)
             .sorted { ($0.start ?? "") < ($1.start ?? "") }
         guard !items.isEmpty else {
-            list.addArrangedSubview(UI.label(text: "该分组暂无赛事", color: .secondaryLabelColor))
+            let v = UI.label(text: "该分组暂无赛事", color: .secondaryLabelColor)
+            list.append(v, height: measureDetached(v, width: max(bounds.width, 320)))
             return
         }
 
@@ -415,32 +495,41 @@ final class PpPanel: NSView, GrowableSportPanel {
         appendBatch()
     }
 
-    private func appendBatch() {
-        let end = min(renderedCount + batch, nodes.count)
-        guard renderedCount < end else { return }
+    @discardableResult
+    private func appendBatch() -> CGFloat {
+        let step = batch > 0 ? batch : chunk
+        let end = min(renderedCount + step, nodes.count)
+        batch = 0
+        guard renderedCount < end else { return 0 }
+        let rowW = list.frame.width > 1 ? list.frame.width : max(bounds.width, 320)
+        var added: CGFloat = 0
         for i in renderedCount..<end {
             switch nodes[i] {
             case .gap(let h):
                 let gap = NSView()
-                gap.translatesAutoresizingMaskIntoConstraints = false
-                gap.heightAnchor.constraint(equalToConstant: h).isActive = true
-                list.addArrangedSubview(gap)
+                list.append(gap, height: h)
+                added += h
             case .header(let title, let count, let hint):
-                list.addFullWidth(sectionHeader(title, count: count, hint: hint))
+                let v = sectionHeader(title, count: count, hint: hint)
+                let h = measureDetached(v, width: rowW)
+                list.append(v, height: h)
+                added += h
             case .pp(let e):
-                list.addFullWidth(PpScheduleCardView(pp: e, group: groupName) { self.onOpen(e) })
+                let v = PpScheduleCardView(pp: e, group: groupName) { self.onOpen(e) }
+                let h = measureDetached(v, width: rowW)
+                list.append(v, height: h)
+                added += h
             case .match:
                 break
             }
         }
         renderedCount = end
-        batch = min(batch + 6, 36)
+        return added
     }
 
-    func growIfNeeded() -> Bool {
-        guard renderedCount < nodes.count else { return false }
-        appendBatch()
-        return true
+    func growIfNeeded() -> CGFloat {
+        guard renderedCount < nodes.count else { return 0 }
+        return appendBatch()
     }
 
     /// 分段标题：「即将开始 3 项」+ 右侧提示

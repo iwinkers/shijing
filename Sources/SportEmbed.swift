@@ -17,8 +17,9 @@ enum SportNav {
 
 /// 内容较长、按需分批铺卡的面板（如最新消息 160+ 条）
 protocol GrowableSportPanel: AnyObject {
-    /// 补下一批内容；返回是否真的有新增（有则需要重算高度）
-    func growIfNeeded() -> Bool
+    /// 补下一批内容；返回这一批新增的高度（0 表示没有新增）。
+    /// 面板自己增量量高，宿主只按差值长高，不再整表重排（整表 fittingSize 会随行数越来越慢）。
+    func growIfNeeded() -> CGFloat
 }
 
 /// 嵌入市井中间栏的体育面板宿主：自带滚动区，按 key 切换对应赛程面板。
@@ -121,9 +122,9 @@ final class SportPanelHost: NSView {
         guard container.bounds.height > viewport + 1 else { return }
         // 离底部 900pt 以内就补一批，避免滚到底才开始加载
         guard clip.maxY > container.bounds.height - 900 else { return }
-        if panel.growIfNeeded() {
-            container.relayout(width: scroll.contentSize.width)
-        }
+        // 增量补：只把新铺内容的量好的高度加给容器，避免滚动中整表重排（以前一次卡 100ms 以上）
+        let delta = panel.growIfNeeded()
+        if delta > 0 { container.grow(by: delta) }
     }
 
     func show(key: String) {
@@ -144,7 +145,9 @@ final class SportPanelHost: NSView {
         // 没缓存：先把旧面板撤掉，让侧边栏点击立刻得到反馈，面板在本轮事件结束后再建
         currentPanel?.removeFromSuperview()
         currentPanel = nil
-        container.clearPanel()
+        // 先挂一张极轻的骨架（胶囊位 + 几块灰色占位卡），点击立刻有反馈；
+        // 真面板在本轮事件结束后再建，建好直接替换骨架
+        container.setPanel(SportSkeletonPanel())
         DispatchQueue.main.async { [weak self] in
             guard let self, self.pendingKey == key else { return }
             let panel = self.makePanel(for: key)
@@ -164,7 +167,7 @@ final class SportPanelHost: NSView {
         let pending = SportNav.items.map { $0.key }
             .filter { $0 != currentKey && panelCache[$0] == nil }
         guard !pending.isEmpty else { return }
-        var delay = 0.45
+        var delay = 0.28
         for key in pending {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self, self.preheatToken == token, self.panelCache[key] == nil else { return }
@@ -173,7 +176,7 @@ final class SportPanelHost: NSView {
                 self.panelCache[key] = panel
                 DispatchQueue.main.async { self.container.warm(panel) }
             }
-            delay += 0.3
+            delay += 0.22
         }
     }
 
@@ -265,6 +268,17 @@ final class PanelContainer: NSView {
         relayout(width: bounds.width)
     }
 
+    /// 滚动中补批：面板自己量好新增高度，这里只做加法，不再整表量高
+    func grow(by delta: CGFloat) {
+        guard let p = panel, delta > 0, bounds.width > 0 else { return }
+        let h = max(p.frame.height, 10) + delta
+        p.frame = NSRect(x: inset, y: 20, width: p.frame.width, height: h)
+        let total = h + 48
+        lastWidth = bounds.width
+        lastHeight = total
+        setFrameSize(NSSize(width: bounds.width, height: total))
+    }
+
     /// 后台预热：把面板按当前可视宽度先量一遍高度，真切换时 restorePanel 直接命中
     func warm(_ v: NSView) {
         guard bounds.width > 0 else { return }
@@ -288,6 +302,59 @@ final class PanelContainer: NSView {
         lastWidth = width
         lastHeight = total
         setFrameSize(NSSize(width: width, height: total))
+    }
+}
+
+// MARK: - 骨架占位（切栏目瞬间先铺这张，真面板建好再换掉）
+
+/// 极轻的占位面板：一枚空的胶囊条 + 4 块灰色圆角占位卡，
+/// 只用来让点击立刻有反馈，不做任何数据与文字渲染。
+final class SportSkeletonPanel: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        let dark = NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        build(dark: dark)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func build(dark: Bool) {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+
+        let fill = dark ? NSColor.white.withAlphaComponent(0.05) : NSColor.black.withAlphaComponent(0.035)
+        let bar = block(width: 288, height: 32, radius: 16, fill: fill)
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        stack.addArrangedSubview(bar)
+        bar.centerXAnchor.constraint(equalTo: stack.centerXAnchor).isActive = true
+
+        for i in 0..<4 {
+            let h: CGFloat = i == 0 ? 128 : 108
+            let card = block(width: 0, height: h, radius: 14, fill: fill)
+            stack.addArrangedSubview(card)
+            card.translatesAutoresizingMaskIntoConstraints = false
+            card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+    }
+
+    private func block(width: CGFloat, height: CGFloat, radius: CGFloat, fill: NSColor) -> NSView {
+        let v = NSView()
+        v.wantsLayer = true
+        v.layer?.cornerRadius = radius
+        v.layer?.backgroundColor = fill.cgColor
+        v.translatesAutoresizingMaskIntoConstraints = false
+        if width > 0 { v.widthAnchor.constraint(equalToConstant: width).isActive = true }
+        v.heightAnchor.constraint(equalToConstant: height).isActive = true
+        return v
     }
 }
 
