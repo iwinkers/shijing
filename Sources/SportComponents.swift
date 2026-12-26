@@ -149,19 +149,39 @@ class CardView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.cornerRadius = cornerRadius
-        layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        applyBackground()
         let tracking = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil)
         addTrackingArea(tracking)
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// 深色下用白色微提亮的浮层，别用 controlBackgroundColor 铺成死黑块
+    private func applyBackground() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let color = dark
+                ? NSColor.white.withAlphaComponent(hovered ? 0.16 : 0.10)
+                : (hovered ? NSColor.controlColor : NSColor.controlBackgroundColor)
+            layer?.backgroundColor = color.cgColor
+            layer?.borderWidth = 1
+            layer?.borderColor = (dark
+                ? NSColor.white.withAlphaComponent(hovered ? 0.16 : 0.10)
+                : NSColor.black.withAlphaComponent(0.07)).cgColor
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyBackground()
+    }
+
     override func mouseEntered(with event: NSEvent) {
         hovered = true
-        layer?.backgroundColor = NSColor.controlColor.cgColor
+        applyBackground()
     }
     override func mouseExited(with event: NSEvent) {
         hovered = false
-        layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        applyBackground()
     }
     override func mouseDown(with event: NSEvent) { onClick?() }
 

@@ -5,10 +5,48 @@ import UniformTypeIdentifiers
 // MARK: - 主题
 
 enum Theme {
-    static let accent = Color(red: 0.60, green: 0.14, blue: 0.17)
-    static let accentSoft = Color(red: 0.60, green: 0.14, blue: 0.17).opacity(0.10)
+    /// 是否深色外观（NSColor 提供的动态色在绘制时解析）
+    private static func isDark(_ appearance: NSAppearance) -> Bool {
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
+
+    /// 主题红：浅色用枣红，深色换成亮珊瑚红，否则深底上几乎看不见
+    static let accentNS = NSColor(name: nil) { appearance in
+        isDark(appearance)
+            ? NSColor(srgbRed: 0.95, green: 0.45, blue: 0.47, alpha: 1)
+            : NSColor(srgbRed: 0.60, green: 0.14, blue: 0.17, alpha: 1)
+    }
+    static let accent = Color(nsColor: accentNS)
+    static let accentSoft = Color(nsColor: NSColor(name: nil) { appearance in
+        isDark(appearance)
+            ? NSColor(srgbRed: 0.95, green: 0.45, blue: 0.47, alpha: 0.16)
+            : NSColor(srgbRed: 0.60, green: 0.14, blue: 0.17, alpha: 0.10)
+    })
+
+    /// 卡片底：浅色用文本底色；深色提亮成比窗口更浅的浮层，避免成片死黑压在玻璃底上
+    static let cardFillNS = NSColor(name: nil) { appearance in
+        isDark(appearance)
+            ? NSColor(white: 1, alpha: 0.13)
+            : NSColor.textBackgroundColor.withAlphaComponent(0.94)
+    }
+    static let cardFill = Color(nsColor: cardFillNS)
+    /// 卡片描边：浅色一圈淡红，深色改成淡淡的高光边
+    static let cardStroke = Color(nsColor: NSColor(name: nil) { appearance in
+        isDark(appearance)
+            ? NSColor(white: 1, alpha: 0.12)
+            : NSColor(srgbRed: 0.60, green: 0.14, blue: 0.17, alpha: 0.16)
+    })
+    /// 卡片投影：深色下要靠阴影把浮层垫起来
+    static let cardShadow = Color(nsColor: NSColor(name: nil) { appearance in
+        isDark(appearance) ? NSColor(white: 0, alpha: 0.34) : NSColor(white: 0, alpha: 0.05)
+    })
+    /// 小色块底（脚注框等）：深色用白色微提亮
+    static let tintFill = Color(nsColor: NSColor(name: nil) { appearance in
+        isDark(appearance) ? NSColor(white: 1, alpha: 0.07) : NSColor(white: 0, alpha: 0.035)
+    })
+
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.74.2"
+    static let appVersion = "1.74.3"
 }
 
 // MARK: - 根视图

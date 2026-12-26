@@ -129,13 +129,13 @@ struct SportNewsCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(nsColor: .textBackgroundColor).opacity(0.94))
+                .fill(Theme.cardFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.accent.opacity(0.16), lineWidth: 0.8)
+                .stroke(Theme.cardStroke, lineWidth: 0.8)
         )
-        .shadow(color: .black.opacity(0.05), radius: 7, y: 2)
+        .shadow(color: Theme.cardShadow, radius: 9, y: 3)
     }
 
     private var header: some View {

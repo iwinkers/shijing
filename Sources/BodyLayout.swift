@@ -281,7 +281,7 @@ struct BodyTextView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.035))
+                    .fill(Theme.tintFill)
             )
             .padding(.bottom, size * 0.5)
     }
