@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.74.8"
+    static let appVersion = "1.74.9"
 }
 
 // MARK: - 根视图
@@ -336,11 +336,16 @@ struct SidebarView: View {
 /// 卡片底：macOS 26 直接用系统液态玻璃，旧系统退回原来的材料卡片
 struct GlassCard: ViewModifier {
     var corner: CGFloat = 14
+    @Environment(\.colorScheme) private var scheme
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), scheme == .light {
+            // 浅色用系统液态玻璃
             content.glassEffect(.regular, in: .rect(cornerRadius: corner))
+        } else if #available(macOS 26.0, *) {
+            // 深色不用背后玻璃（会采到亮桌面把卡片洗成浅灰），改用系统 in-window 材料
+            content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
         } else {
             content
                 .background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(Theme.cardFill))
@@ -355,9 +360,11 @@ struct GlassCard: ViewModifier {
 
 /// 小胶囊按钮（展开全文 / 查看来源 这类）：原生液态玻璃，可点区域跟着玻璃走
 struct GlassChip: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), scheme == .light {
             content
                 .padding(.horizontal, 11)
                 .padding(.vertical, 5)

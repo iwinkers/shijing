@@ -122,11 +122,16 @@ final class WindowStyle: ObservableObject {
                     sidebar.addSubview(plate)
                 }
             }
-            plate.alphaValue = opacity
+            let dark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            // 深色：玻璃整层关掉（否则采到亮壁纸把侧栏洗灰），侧栏亮度由滑杆控制的实色板决定
+            plate.alphaValue = dark ? max(opacity, 0.18) : opacity
             for glass in glassViews(in: sidebar) {
-                // 玻璃始终留一丝（12%），100% 也保留侧栏该有的通透质感，不会出现死平的色块
-                glass.isHidden = false
-                glass.alphaValue = 1 - 0.88 * opacity
+                if dark {
+                    glass.isHidden = true
+                } else {
+                    glass.isHidden = false
+                    glass.alphaValue = 1 - 0.88 * opacity
+                }
             }
         }
     }

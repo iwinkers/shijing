@@ -96,7 +96,9 @@ final class GlassHostView: NSView {
     }
 
     private func applyMode() {
-        let opaque = WindowStyle.shared.isOpaque
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        // 深色下背后玻璃会把亮桌面壁纸采进来，整窗被洗成脏灰；深色一律走系统窗口实底
+        let opaque = WindowStyle.shared.isOpaque || dark
         fx.isHidden = opaque
         tintView.isHidden = opaque
         solidView.isHidden = !opaque
@@ -109,7 +111,9 @@ final class SolidFillView: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        (dark ? NSColor(srgbRed: 0.102, green: 0.102, blue: 0.107, alpha: 1)
+              : NSColor.windowBackgroundColor).setFill()
         dirtyRect.fill()
     }
 }
