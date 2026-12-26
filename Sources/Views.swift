@@ -13,13 +13,13 @@ enum Theme {
     /// 主题红：浅色用枣红，深色换成亮珊瑚红，否则深底上几乎看不见
     static let accentNS = NSColor(name: nil) { appearance in
         isDark(appearance)
-            ? NSColor(srgbRed: 0.95, green: 0.45, blue: 0.47, alpha: 1)
+            ? NSColor(srgbRed: 0.98, green: 0.55, blue: 0.57, alpha: 1)
             : NSColor(srgbRed: 0.60, green: 0.14, blue: 0.17, alpha: 1)
     }
     static let accent = Color(nsColor: accentNS)
     static let accentSoft = Color(nsColor: NSColor(name: nil) { appearance in
         isDark(appearance)
-            ? NSColor(srgbRed: 0.95, green: 0.45, blue: 0.47, alpha: 0.16)
+            ? NSColor(srgbRed: 0.95, green: 0.45, blue: 0.47, alpha: 0.22)
             : NSColor(srgbRed: 0.60, green: 0.14, blue: 0.17, alpha: 0.10)
     })
 
@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.74.3"
+    static let appVersion = "1.74.4"
 }
 
 // MARK: - 根视图
