@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.77.1"
+    static let appVersion = "1.77.2"
 }
 
 // MARK: - 根视图
@@ -57,6 +57,9 @@ struct RootView: View {
     @State private var selectedCategory: String? = UserDefaults.standard.string(forKey: "selectedCategory")
         ?? CategoryInfo.all.first?.key
     @State private var selectedItemID: String?
+    /// 栏目切换的「新页提亮」：换页一步到位，新内容从 0.72 亮度淡回 1，
+    /// 不做先淡出再淡入（中间会透出窗口底色，看着像闪一下）。与四季定稿口径一致。
+    @State private var contentFade: Double = 1
     @State private var showSyncSheet = false
     @State private var showRSSSheet = false
     @State private var showImporter = false
@@ -124,6 +127,7 @@ struct RootView: View {
                     NewsStreamView(items: visibleItems, title: listTitle, showCategory: isSearching)
                 }
             }
+            .opacity(contentFade)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .navigationSplitViewColumnWidth(min: 380, ideal: 860, max: 2000)
         }
@@ -164,6 +168,12 @@ struct RootView: View {
         .onChange(of: selectedCategory) { _, newValue in
             selectedItemID = visibleItems.first?.id
             if let newValue { UserDefaults.standard.set(newValue, forKey: "selectedCategory") }
+            // 一步换页 + 新页提亮：内容立即换新，亮度从 0.72 淡回 1（不要低于 0.6，否则等于淡入会露底）。
+            // SHIJING_SLOW_ANIM=<秒> 可放慢动画（如 2.5），便于逐帧抓图自检。
+            contentFade = 0.72
+            let duration = ProcessInfo.processInfo.environment["SHIJING_SLOW_ANIM"]
+                .flatMap(Double.init) ?? 0.16
+            withAnimation(.easeOut(duration: duration)) { contentFade = 1 }
         }
         .onChange(of: store.searchText) { _, _ in
             selectedItemID = visibleItems.first?.id
