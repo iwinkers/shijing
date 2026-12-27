@@ -6,12 +6,22 @@ import QuartzCore
 final class AsyncImageView: NSImageView {
     private static let cache = NSCache<NSString, NSImage>()
     private static let queue = DispatchQueue(label: "shijing.image.decode", qos: .userInitiated, attributes: .concurrent)
+    /// 带超时的会话：慢图源/挂起的连接不再无限占住线程（旧 Data(contentsOf:) 无超时也无取消）
+    private static let session: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 15
+        cfg.timeoutIntervalForResource = 30
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: cfg)
+    }()
 
     private var currentKey: NSString?
     private var pendingURL: String?
     private var started = false
     private var watching = false
     private var maxPixel: CGFloat = 480
+    /// 当前下载任务：卡片复用换图时取消上一张，避免旧图回填与新图竞争
+    private var task: URLSessionDataTask?
     var onLoad: ((NSImage?) -> Void)?
     /// 设为某个尺寸时，把图按「填满」方式居中裁剪成该尺寸（列表缩略图不再留灰边）
     var fillSize: NSSize?
@@ -20,6 +30,7 @@ final class AsyncImageView: NSImageView {
         self.maxPixel = maxPixel
         pendingURL = urlString
         started = false
+        task?.cancel(); task = nil
         guard let urlString, !urlString.isEmpty, let url = URL(string: urlString) else { return }
         let key = urlString as NSString
         currentKey = key
@@ -73,24 +84,31 @@ final class AsyncImageView: NSImageView {
         guard let urlString = pendingURL, let url = URL(string: urlString) else { return }
         let key = urlString as NSString
         let limit = maxPixel
-        Self.queue.async {
-            guard let data = try? Data(contentsOf: url) else {
-                DispatchQueue.main.async { [weak self] in self?.onLoad?(nil) }
+        task?.cancel()
+        let t = Self.session.dataTask(with: url) { [weak self] data, _, _ in
+            guard let self else { return }
+            guard let data, !data.isEmpty else {
+                DispatchQueue.main.async { self.onLoad?(nil) }
                 return
             }
-            let img = Self.downsample(data, maxPixel: limit)
-            if let img { Self.cache.setObject(img, forKey: key) }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.currentKey == key else { return }
-                let shown: NSImage? = {
-                    guard let img else { return nil }
-                    guard let s = self.fillSize else { return img }
-                    return Self.filled(img, to: s)
-                }()
-                self.image = shown
-                self.onLoad?(shown)
+            // 解码缩图仍在并发队列，不占主线程；完成后回主线程按当前 key 回填
+            Self.queue.async {
+                let img = Self.downsample(data, maxPixel: limit)
+                if let img { Self.cache.setObject(img, forKey: key) }
+                DispatchQueue.main.async {
+                    guard self.currentKey == key else { return }
+                    let shown: NSImage? = {
+                        guard let img else { return nil }
+                        guard let s = self.fillSize else { return img }
+                        return Self.filled(img, to: s)
+                    }()
+                    self.image = shown
+                    self.onLoad?(shown)
+                }
             }
         }
+        task = t
+        t.resume()
     }
 
     /// 等比放大到铺满目标框后居中裁掉多余部分（相当于 aspectFill）

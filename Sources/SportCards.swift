@@ -54,6 +54,9 @@ final class ScheduleCardView: NSView {
     private var onClick: (() -> Void)?
     private var hovered = false { didSet { applyLook() } }
     private let card = NSView()
+    /// 多行标签：折行宽度按真实显示宽动态设置，不沿用 UI.label 写死的 600pt（否则行高估偏、文字被裁）
+    private var wrapLabels: [NSTextField] = []
+    private weak var mainStack: NSStackView?
 
     private static let cardRadius: CGFloat = 14
 
@@ -207,6 +210,12 @@ final class ScheduleCardView: NSView {
         for l in [titleLabel, venueLabel, noteLabel] {
             l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
+        wrapLabels = [titleLabel, venueLabel, noteLabel]
+        mainStack = main
+        // 标签钉到 main 宽：折行按可用宽（而非标签自身内容宽），标题不被错误折行、备注行高估准
+        titleLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true
+        if !(match.venue ?? "").isEmpty { venueLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true }
+        if !(match.note ?? "").isEmpty { noteLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true }
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
             row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
@@ -227,6 +236,15 @@ final class ScheduleCardView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applyLook()
+    }
+
+    override func layout() {
+        super.layout()
+        guard let w = mainStack?.bounds.width, w > 1 else { return }
+        for l in wrapLabels where abs(w - l.preferredMaxLayoutWidth) > 0.5 {
+            l.preferredMaxLayoutWidth = w
+            l.invalidateIntrinsicContentSize()
+        }
     }
 
     override func mouseEntered(with event: NSEvent) { hovered = true }
@@ -297,6 +315,9 @@ final class PpScheduleCardView: NSView {
     private var onClick: (() -> Void)?
     private var hovered = false { didSet { applyLook() } }
     private let card = NSView()
+    /// 多行标签按真实显示宽折行（同赛程卡，避免沿用 600pt 导致行高估偏、文字被裁）
+    private var wrapLabels: [NSTextField] = []
+    private weak var mainStack: NSStackView?
     private static let cardRadius: CGFloat = 14
 
     private func applyLook() {
@@ -429,6 +450,12 @@ final class PpScheduleCardView: NSView {
         for l in [titleLabel, venueLabel, noteLabel, finalsLabel] {
             l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
+        wrapLabels = [titleLabel, venueLabel, noteLabel, finalsLabel]
+        mainStack = main
+        titleLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true
+        if !(pp.venue ?? "").isEmpty { venueLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true }
+        if !(pp.note ?? "").isEmpty { noteLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true }
+        if !finalsText.isEmpty { finalsLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true }
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
             row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
@@ -447,6 +474,14 @@ final class PpScheduleCardView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applyLook()
+    }
+    override func layout() {
+        super.layout()
+        guard let w = mainStack?.bounds.width, w > 1 else { return }
+        for l in wrapLabels where abs(w - l.preferredMaxLayoutWidth) > 0.5 {
+            l.preferredMaxLayoutWidth = w
+            l.invalidateIntrinsicContentSize()
+        }
     }
     override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) { hovered = false }

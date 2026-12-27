@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.77.10"
+    static let appVersion = "1.77.11"
 }
 
 // MARK: - 根视图
@@ -57,6 +57,8 @@ struct RootView: View {
     @State private var selectedCategory: String? = UserDefaults.standard.string(forKey: "selectedCategory")
         ?? CategoryInfo.all.first?.key
     @State private var selectedItemID: String?
+    /// 上一个非「最新消息」的体育栏目 key：宿主常驻时沿用它，新闻↔体育互切不丢面板缓存
+    @State private var lastSportKey: String = "foot"
     /// 栏目切换的「新页提亮」：换页一步到位，新内容从 0.72 亮度淡回 1，
     /// 不做先淡出再淡入（中间会透出窗口底色，看着像闪一下）。与四季定稿口径一致。
     @State private var contentFade: Double = 1
@@ -76,6 +78,11 @@ struct RootView: View {
         guard let sel = selectedCategory, sel.hasPrefix("sport:") else { return nil }
         return String(sel.dropFirst(6))
     }
+
+    /// 体育宿主当前是否可见（非「最新消息」的体育栏目）
+    private var showSportHost: Bool { selectedSport != nil && selectedSport != "news" }
+    /// 宿主常驻用的 key：可见体育栏目用当前 key，否则沿用上一个体育栏目，保住已建好的面板缓存
+    private var hostSportKey: String { showSportHost ? (selectedSport ?? lastSportKey) : lastSportKey }
 
     private var trimmedSearch: String {
         store.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -104,7 +111,7 @@ struct RootView: View {
 
     private var selectedItem: NewsItem? {
         guard let id = selectedItemID else { return nil }
-        return store.items.first { $0.id == id } ?? visibleItems.first { $0.id == id }
+        return store.itemsByID[id]
     }
 
     private var sidebar: some View {
@@ -135,12 +142,15 @@ struct RootView: View {
         } detail: {
             VStack(alignment: .leading, spacing: 0) {
                 pageHeader
-                Group {
+                ZStack(alignment: .topLeading) {
+                    // 体育宿主常驻：新闻↔体育互切不再重建宿主、丢面板缓存。
+                    // 不可见时仅透明 + 禁命中，实例与已预热的面板缓存都保留，切回即秒开。
+                    SportPanelRepresentable(key: hostSportKey)
+                        .opacity(showSportHost ? 1 : 0)
+                        .allowsHitTesting(showSportHost)
                     if selectedSport == "news" {
                         SportNewsPage()
-                    } else if let key = selectedSport {
-                        SportPanelRepresentable(key: key)
-                    } else {
+                    } else if selectedSport == nil {
                         NewsStreamView(items: visibleItems, title: listTitle, showCategory: isSearching)
                     }
                 }
@@ -188,6 +198,11 @@ struct RootView: View {
         .onChange(of: selectedCategory) { _, newValue in
             selectedItemID = visibleItems.first?.id
             if let newValue { UserDefaults.standard.set(newValue, forKey: "selectedCategory") }
+            // 记住上一个非「最新消息」的体育栏目，供宿主常驻沿用（保住面板缓存）
+            if let newValue, newValue.hasPrefix("sport:") {
+                let k = String(newValue.dropFirst(6))
+                if k != "news" { lastSportKey = k }
+            }
             // 一步换页 + 新页提亮：内容立即换新，亮度从 0.72 淡回 1（不要低于 0.6，否则等于淡入会露底）。
             // SHIJING_SLOW_ANIM=<秒> 可放慢动画（如 2.5），便于逐帧抓图自检。
             contentFade = 0.72

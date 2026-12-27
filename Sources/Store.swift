@@ -8,8 +8,17 @@ final class NewsStore: ObservableObject {
     static let shared = NewsStore()
 
     @Published private(set) var items: [NewsItem] = [] {
-        didSet { plainCache.removeAll(keepingCapacity: true) }
+        didSet {
+            plainCache.removeAll(keepingCapacity: true)
+            // id → 条目索引：选中项查找 O(1)，不必每次 body 全量线性扫描 700+ 条
+            var idx: [String: NewsItem] = [:]
+            idx.reserveCapacity(items.count)
+            for it in items where !it.id.isEmpty { idx[it.id] = it }
+            itemsByID = idx
+        }
     }
+    /// 按服务端 id 索引的条目表（随 items 重建），供选中项 O(1) 查找
+    private(set) var itemsByID: [String: NewsItem] = [:]
     @Published var syncURL: String = {
         let saved = UserDefaults.standard.string(forKey: "syncURL")
         // 旧版默认地址（raw.githubusercontent）在国内不可达，自动迁到可用镜像

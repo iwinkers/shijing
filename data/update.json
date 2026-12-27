@@ -1,12 +1,12 @@
 {
-  "version": "1.77.10",
+  "version": "1.77.11",
   "dmg": "https://aka.doubaocdn.com/s/eUgikVhsFw",
-  "size": 8542437,
-  "sha256": "4f04d4f63f67d3f17531cf327cc465240729dd2470e95cb06a0727c4355578cc",
+  "size": 8544079,
+  "sha256": "98058b014ba0defc21443e30ab45afa5ad5bcca8d1d9256ee69a3b208a2d8194",
   "published": "2026-12-28",
-  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.10/shijing-1.77.10.dmg",
+  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.11/shijing-1.77.11.dmg",
   "mirrors": [
-    "https://aka.doubaocdn.com/s/7tF9jf1mut"
+    "https://aka.doubaocdn.com/s/zW7uLlSPBW"
   ],
-  "notes": "性能优化：赛程进行中判定复用日期格式化器、日历按日缓存比赛、品牌图标与新闻分组排序减少重复计算"
+  "notes": "赛程/乒乓球卡按真实宽度折行不再裁字；选中项O(1)查找；网络图带超时与复用取消；体育宿主常驻避免切栏目丢缓存"
 }
