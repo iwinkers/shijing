@@ -45,6 +45,8 @@ final class CalendarPanel: NSView {
     /// 「当日赛事」标题，随选中日期改写
     private let listHeaderLabel = NSTextField(labelWithString: "当日赛事")
     private let card = CalendarCardView()
+    /// 内容高度变了（换日期/翻月）通知宿主重算面板高度
+    var onContentChanged: (() -> Void)?
 
     init(onOpenMatch: @escaping (Match) -> Void, onOpenPp: @escaping (PpEvent) -> Void) {
         self.onOpenMatch = onOpenMatch
@@ -208,7 +210,7 @@ final class CalendarPanel: NSView {
         calY = comp.year ?? calY; calM = (comp.month ?? 1) - 1
         let todayKey = DateFormatter.short.string(from: Date())
         selDay = DataStore.shared.hasEvents(on: todayKey) ? todayKey : autoSelectDay(in: DataStore.shared.eventDays)
-        renderGrid(); renderList()
+        renderGrid(); renderList(); onContentChanged?()
     }
 
     private func key(_ y: Int, _ m: Int, _ d: Int) -> String {
@@ -217,11 +219,11 @@ final class CalendarPanel: NSView {
 
     @objc private func prevMonth() {
         calM -= 1; if calM < 0 { calM = 11; calY -= 1 }
-        renderGrid(); renderList()
+        renderGrid(); renderList(); onContentChanged?()
     }
     @objc private func nextMonth() {
         calM += 1; if calM > 11 { calM = 0; calY += 1 }
-        renderGrid(); renderList()
+        renderGrid(); renderList(); onContentChanged?()
     }
 
     // MARK: - 网格
@@ -352,7 +354,7 @@ final class CalendarPanel: NSView {
     @objc private func dayTapped(_ btn: NSButton) {
         guard let k = btn.identifier?.rawValue else { return }
         selDay = (selDay == k) ? nil : k
-        renderGrid(); renderList()
+        renderGrid(); renderList(); onContentChanged?()
     }
 
     // MARK: - 当日赛事
@@ -378,7 +380,7 @@ final class CalendarPanel: NSView {
         }
         var rows: [NSView] = []
         ms.forEach { m in rows.append(ScheduleCardView(match: m) { self.onOpenMatch(m) }) }
-        pps.forEach { e in rows.append(PpCardView(pp: e) { self.onOpenPp(e) }) }
+        pps.forEach { e in rows.append(PpScheduleCardView(pp: e, group: "") { self.onOpenPp(e) }) }
         for (i, r) in rows.enumerated() {
             list.addFullWidth(r)
             if i < rows.count - 1 {

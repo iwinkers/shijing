@@ -191,8 +191,12 @@ final class SportPanelHost: NSView {
         case "rank":
             return RankPanel { [weak self] e in self?.openPp(e) }
         case "cal":
-            return CalendarPanel(onOpenMatch: { [weak self] m in self?.openMatch(m) },
-                                 onOpenPp: { [weak self] e in self?.openPp(e) })
+            let cal = CalendarPanel(onOpenMatch: { [weak self] m in self?.openMatch(m) },
+                                    onOpenPp: { [weak self] e in self?.openPp(e) })
+            // 换日期/翻月后当日赛事条数会变，面板高度要跟着重算，
+            // 否则面板被撑到旧高度，多出来的卡片会被压扁（多行文字被裁掉）
+            cal.onContentChanged = { [weak self] in self?.panelContentChanged() }
+            return cal
         default:
             return NSView()
         }
