@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.76.17"
+    static let appVersion = "1.76.18"
 }
 
 // MARK: - 根视图
@@ -109,45 +109,29 @@ struct RootView: View {
             .navigationSplitViewColumnWidth(232)
     }
 
-    /// 体育栏目：两列（侧边栏 + 面板），不再保留第三列详情，也就没有「未选择内容」占位。
-    /// 最新消息与新闻的「今日要闻」共用同一套卡片流，其余栏目仍是赛程面板。
-    private var sportSplit: some View {
+    /// 新闻与体育共用同一个 NavigationSplitView：只切右栏内容，侧栏实例不换。
+    /// （旧写法按 news/sport 建两套分栏视图，切栏目时侧栏被整棵重建，滚动位置跟着跳回顶部。）
+    private var mainSplit: some View {
         NavigationSplitView {
             sidebar
         } detail: {
             Group {
                 if selectedSport == "news" {
                     SportNewsPage()
+                } else if let key = selectedSport {
+                    SportPanelRepresentable(key: key)
                 } else {
-                    SportPanelRepresentable(key: selectedSport ?? "")
+                    NewsStreamView(items: visibleItems, title: listTitle, showCategory: isSearching)
                 }
             }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .navigationSplitViewColumnWidth(min: 360, ideal: 780, max: 1200)
-        }
-        .navigationSplitViewStyle(.balanced)
-    }
-
-    /// 新闻栏目：两列（侧边栏 + 卡片流），中间那列列表抽屉已经删掉
-    private var newsSplit: some View {
-        NavigationSplitView {
-            sidebar
-        } detail: {
-            NewsStreamView(items: visibleItems, title: listTitle, showCategory: isSearching)
-                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-                .navigationSplitViewColumnWidth(min: 480, ideal: 900, max: 2000)
+            .navigationSplitViewColumnWidth(min: 380, ideal: 860, max: 2000)
         }
         .navigationSplitViewStyle(.balanced)
     }
 
     var body: some View {
-        Group {
-            if selectedSport != nil {
-                sportSplit
-            } else {
-                newsSplit
-            }
-        }
+        mainSplit
         .background(GlassBackground().ignoresSafeArea())
         .tint(Theme.accent)
         .fileImporter(isPresented: $showImporter,
