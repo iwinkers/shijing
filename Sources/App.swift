@@ -12,6 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Notifier.shared.post(key: "test", title: "市井 · 通知测试",
                                  body: "新闻 / 体育有新内容时会这样提醒你")
         }
+        // 调试口：SHIJING_UPDATE_TEST=<版本号> 启动后直接跑一次应用内更新（无人值守验证整条链路）
+        if let target = ProcessInfo.processInfo.environment["SHIJING_UPDATE_TEST"], !target.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                UpdateChecker.installUpdate(to: target)
+            }
+        }
         // 体育数据在后台先解析好，避免第一次点体育栏目时才在主线程解 275KB JSON
         DispatchQueue.global(qos: .userInitiated).async {
             _ = DataStore.shared.news.count
