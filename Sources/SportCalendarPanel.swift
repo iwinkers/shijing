@@ -166,7 +166,8 @@ final class CalendarPanel: NSView {
         grid.widthAnchor.constraint(equalTo: inner.widthAnchor).isActive = true
 
         // MARK: 当日赛事列表
-        list.orientation = .vertical; list.spacing = 0; list.alignment = .leading
+        // 当日赛事是卡片流，卡与卡之间留呼吸间距（原来 0 + 分隔线，贴成一摞）
+        list.orientation = .vertical; list.spacing = 14; list.alignment = .leading
         listHeaderLabel.font = SportStyle.section
         listHeaderLabel.textColor = .secondaryLabelColor
         listHeaderLabel.isBezeled = false
@@ -381,13 +382,9 @@ final class CalendarPanel: NSView {
         var rows: [NSView] = []
         ms.forEach { m in rows.append(ScheduleCardView(match: m) { self.onOpenMatch(m) }) }
         pps.forEach { e in rows.append(PpScheduleCardView(pp: e, group: "") { self.onOpenPp(e) }) }
-        for (i, r) in rows.enumerated() {
+        // 卡片本身有容器和描边，不再插分隔线（分隔线 + 零间距会把卡片贴成一整块）
+        for r in rows {
             list.addFullWidth(r)
-            if i < rows.count - 1 {
-                let line = SportList.separator()
-                list.addArrangedSubview(line)
-                line.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
-            }
         }
     }
 }
