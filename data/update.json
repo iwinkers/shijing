@@ -1,12 +1,12 @@
 {
-  "version": "1.77.11",
-  "dmg": "https://aka.doubaocdn.com/s/eUgikVhsFw",
-  "size": 8544079,
-  "sha256": "98058b014ba0defc21443e30ab45afa5ad5bcca8d1d9256ee69a3b208a2d8194",
+  "version": "1.77.12",
+  "dmg": "https://aka.doubaocdn.com/s/TdrabL5hqP",
+  "size": 8547273,
+  "sha256": "1377a5c1f816804aa4b01b0e0dcecd7770c31de1f6287913054f50f0f937f53a",
   "published": "2026-12-28",
-  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.11/shijing-1.77.11.dmg",
+  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.12/shijing-1.77.12.dmg",
   "mirrors": [
-    "https://aka.doubaocdn.com/s/zW7uLlSPBW"
+    "https://aka.doubaocdn.com/s/TdrabL5hqP"
   ],
-  "notes": "赛程/乒乓球卡按真实宽度折行不再裁字；选中项O(1)查找；网络图带超时与复用取消；体育宿主常驻避免切栏目丢缓存"
+  "notes": "正文重排按原文缓存不再每次重绘重解析；体育缩略图离主线程降采样并带超时与缓存上限；图片缓存设内存限额；体育消息列表改稳定身份"
 }

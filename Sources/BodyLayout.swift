@@ -114,6 +114,37 @@ enum BodyFormatter {
         return out.filter { !$0.text.isEmpty || $0.kind == .subhead }
     }
 
+    // MARK: 分段结果缓存
+    // 正文重排含逐行正则与多次字符串扫描，长文一次要几十毫秒；SwiftUI 每次重绘都会重算，
+    // 且 Segment.id 每次新生成会让 ForEach 整棵重建。按原文缓存后只排一次、身份也稳定。
+    private static let segLock = NSLock()
+    private static var segCache: [String: [Segment]] = [:]
+    private static var segOrder: [String] = []
+    private static let segLimit = 120
+
+    static func cachedSegments(from raw: String) -> [Segment] {
+        segLock.lock()
+        if let hit = segCache[raw] {
+            segLock.unlock()
+            return hit
+        }
+        segLock.unlock()
+
+        let parsed = segments(from: raw)
+
+        segLock.lock()
+        if segCache[raw] == nil {
+            segCache[raw] = parsed
+            segOrder.append(raw)
+            while segOrder.count > segLimit {
+                let drop = segOrder.removeFirst()
+                segCache.removeValue(forKey: drop)
+            }
+        }
+        segLock.unlock()
+        return parsed
+    }
+
     /// 中文序号小节标题：一、xxx ／ （一）xxx，且明显是一行标题
     private static func isOrdinalHead(_ line: String) -> Bool {
         guard line.count <= 34 else { return false }
@@ -196,7 +227,7 @@ struct BodyTextView: View {
     var size: CGFloat = 17
 
     private var segments: [BodyFormatter.Segment] {
-        BodyFormatter.segments(from: text)
+        BodyFormatter.cachedSegments(from: text)
     }
 
     var body: some View {

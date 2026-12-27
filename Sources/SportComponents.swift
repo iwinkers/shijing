@@ -4,7 +4,12 @@ import QuartzCore
 /// 异步加载网络图：可见才下载（列表里卡片成百上千，一次全发请求会拖死主线程），
 /// 下载后按显示尺寸缩图再交给 NSImageView，滚动时不必再解大图。
 final class AsyncImageView: NSImageView {
-    private static let cache = NSCache<NSString, NSImage>()
+    private static let cache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 300
+        c.totalCostLimit = 96 * 1024 * 1024
+        return c
+    }()
     private static let queue = DispatchQueue(label: "shijing.image.decode", qos: .userInitiated, attributes: .concurrent)
     /// 带超时的会话：慢图源/挂起的连接不再无限占住线程（旧 Data(contentsOf:) 无超时也无取消）
     private static let session: URLSession = {
@@ -94,7 +99,7 @@ final class AsyncImageView: NSImageView {
             // 解码缩图仍在并发队列，不占主线程；完成后回主线程按当前 key 回填
             Self.queue.async {
                 let img = Self.downsample(data, maxPixel: limit)
-                if let img { Self.cache.setObject(img, forKey: key) }
+                if let img { Self.cache.setObject(img, forKey: key, cost: Int(img.size.width * img.size.height * 4)) }
                 DispatchQueue.main.async {
                     guard self.currentKey == key else { return }
                     let shown: NSImage? = {

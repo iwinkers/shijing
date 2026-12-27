@@ -1,6 +1,11 @@
 import SwiftUI
 import AppKit
 
+private extension News {
+    /// 列表稳定身份：数据刷新/前插时不重建已渲染的卡片（按日期+标题+链接区分）
+    var streamKey: String { (date ?? "") + "|" + (title ?? "") + "|" + (url ?? "") }
+}
+
 /// 体育「最新消息」：直接复用新闻「今日要闻」的卡片流样式——
 /// 日期胶囊 → 标题 → 摘要 → 配图 →「查看来源」，卡片同样是白底 14 圆角 + 主题色细描边。
 /// 顶部保留原有的分段胶囊筛选条（用 AppKit 那条，外观与其它体育栏目一致）。
@@ -43,7 +48,7 @@ struct SportNewsPage: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, 70)
                     } else {
-                        ForEach(Array(items.enumerated()), id: \.offset) { _, news in
+                        ForEach(items, id: \.streamKey) { news in
                             SportNewsCard(news: news)
                         }
                     }
@@ -203,18 +208,49 @@ private struct SportThumb: View {
     }
 }
 
-/// 配图缓存：同一地址只下一次，滚动回来直接命中
+/// 配图缓存：同一地址只下一次，滚动回来直接命中。
+/// 下载带超时；解码在后台按缩略图尺寸降采样（显示 132×92，取 3 倍足够），
+/// 不再把整张原图搬上主线程解码；缓存设条数与内存上限，避免无限增长。
 private final class SportThumbCache {
     static let shared = SportThumbCache()
     private let cache = NSCache<NSString, NSImage>()
+    private static let session: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 15
+        cfg.timeoutIntervalForResource = 30
+        return URLSession(configuration: cfg)
+    }()
+
+    init() {
+        cache.countLimit = 200
+        cache.totalCostLimit = 64 * 1024 * 1024
+    }
 
     func image(for urlString: String) async -> NSImage? {
         let key = urlString as NSString
         if let hit = cache.object(forKey: key) { return hit }
         guard let url = URL(string: urlString), url.scheme != nil else { return nil }
-        guard let (data, _) = try? await URLSession.shared.data(from: url),
-              let img = NSImage(data: data) else { return nil }
-        cache.setObject(img, forKey: key)
+        guard let (data, _) = try? await Self.session.data(from: url) else { return nil }
+        let img = await Task.detached(priority: .userInitiated) {
+            Self.downsample(data, maxPixel: 400)
+        }.value
+        if let img {
+            cache.setObject(img, forKey: key, cost: Int(img.size.width * img.size.height * 4))
+        }
         return img
+    }
+
+    private static func downsample(_ data: Data, maxPixel: CGFloat) -> NSImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return NSImage(data: data) }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else {
+            return NSImage(data: data)
+        }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width / 2, height: cg.height / 2))
     }
 }
