@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.77"
+    static let appVersion = "1.77.1"
 }
 
 // MARK: - 根视图
@@ -183,17 +183,30 @@ struct SidebarView: View {
     @FocusState private var searchFocused: Bool
 
     @ObservedObject private var rss = RSSStore.shared
+    @ObservedObject private var appearance = WindowStyle.shared
     @State private var showRSSSheet = false
 
     private var counts: [String: Int] { store.unreadCounts }
 
     var body: some View {
-        VStack(spacing: 0) {
-            BrandHeader()
-            searchField
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-            sidebarList
+        ZStack {
+            // 与应用搭一致：自己接管侧栏底色——behindWindow 毛玻璃 + 一层可调不透明度的窗口底色。
+            // 0% 时只剩玻璃，桌面直接透进来；100% 色板盖满、侧栏最实。
+            SidebarGlass()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            Color(nsColor: .windowBackgroundColor)
+                .opacity(appearance.sidebarOpacity)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            VStack(spacing: 0) {
+                BrandHeader()
+                searchField
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+                sidebarList
+            }
         }
         .sheet(isPresented: $showRSSSheet) {
             RSSSheet()
@@ -919,19 +932,6 @@ struct SyncSheet: View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    Toggle(isOn: Binding(get: { appearance.isOpaque },
-                                        set: { appearance.isOpaque = $0 })) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("窗口背景")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text("默认让侧栏透出桌面的毛玻璃。开启后整个窗口不透明，背景里动的东西不会透进来。")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .toggleStyle(.switch)
-
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
                             Text("侧边栏不透明度")
@@ -946,8 +946,7 @@ struct SyncSheet: View {
                                               set: { appearance.sidebarOpacity = $0 }),
                                in: 0...1)
                             .controlSize(.small)
-                            .disabled(appearance.isOpaque)
-                        Text("0% 侧栏几乎全透明、只剩系统毛玻璃，桌面最清楚；100% 白膜盖满、侧栏最实。开启上面的「窗口背景」不透明后，此滑杆不起作用。")
+                        Text("0% 侧栏几乎全透明、只剩系统毛玻璃，桌面最清楚；100% 色板盖满、侧栏最实。")
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
