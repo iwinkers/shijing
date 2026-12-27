@@ -189,7 +189,9 @@ final class DataStore {
               let data = try? Data(contentsOf: url) else {
             NSLog("✗ data.json 未找到"); return
         }
-        if !apply(data) { NSLog("✗ data.json 解析失败") }
+        if !apply(data) { NSLog("✗ data.json 解析失败"); return }
+        // 桌面小组件：先用内置数据垫一份快照，远端拉到新数据后会再覆盖
+        DispatchQueue.global(qos: .utility).async { writeSportWidgetSnapshot(sportJSON: data) }
     }
 
     /// 解码整包数据并替换内存里的内容；成功返回 true
@@ -247,6 +249,7 @@ final class DataStore {
         Task { @MainActor in
             defer { self.isRefreshingRemote = false }
             var bestRoot: [String: JSONValue]?
+            var bestData: Data?
             var bestStamp = self.newsStamp
             let currentSignature = self.newsSignature
             await withTaskGroup(of: Data.self) { group in
@@ -264,12 +267,17 @@ final class DataStore {
                     if stamp > bestStamp || sameDayButChanged {
                         bestStamp = stamp
                         bestRoot = root
+                        bestData = data
                     }
                 }
             }
             guard let root = bestRoot else { return }
             let oldCount = self.news.count
             self.apply(root: root)
+            // 体育数据换新：桌面小组件快照同步重写并让系统重排时间线
+            if let fresh = bestData {
+                DispatchQueue.global(qos: .utility).async { writeSportWidgetSnapshot(sportJSON: fresh) }
+            }
             NotificationCenter.default.post(name: .sportDataUpdated, object: nil)
             NSLog("✓ 体育数据已更新到 %@（%d 条）", DateParsing.stamp.string(from: bestStamp), self.news.count)
             // 体育栏目有内容变动就通知一声，切回 App 也能立刻知道新战报到了

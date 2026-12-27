@@ -53,8 +53,34 @@ cp Info.plist "${BUNDLE}/Contents/Info.plist"
 echo "▸ 生成 PkgInfo"
 printf 'APPL????' > "${BUNDLE}/Contents/PkgInfo"
 
-echo "▸ 临时签名"
-codesign --force --deep --sign - "${BUNDLE}" >/dev/null 2>&1 || true
+echo "▸ 编译桌面小组件扩展（ShijingWidget.appex）"
+APPEX="${BUNDLE}/Contents/PlugIns/ShijingWidget.appex"
+mkdir -p "${APPEX}/Contents/MacOS"
+# -parse-as-library + 链接入口 _NSExtensionMain：扩展进程由 ExtensionFoundation 引导，
+# 不能让 Swift 生成普通 main，否则启动即 SIGTRAP
+swiftc -O -parse-as-library \
+  -target arm64-apple-macosx15.0 \
+  -framework WidgetKit -framework SwiftUI -framework AppKit -framework Foundation \
+  -Xlinker -e -Xlinker _NSExtensionMain \
+  Sources/WidgetShared.swift Widget/ShijingWidget.swift \
+  -o "${APPEX}/Contents/MacOS/ShijingWidget"
+cp Widget/Info.plist "${APPEX}/Contents/Info.plist"
+# 扩展与主 App 的版本号必须一致，否则 chronod 报 bundle version did not match、桌面空卡
+PB=/usr/libexec/PlistBuddy
+APP_VER=$("$PB" -c "Print :CFBundleShortVersionString" "${BUNDLE}/Contents/Info.plist")
+APP_BUILD=$("$PB" -c "Print :CFBundleVersion" "${BUNDLE}/Contents/Info.plist")
+"$PB" -c "Set :CFBundleShortVersionString ${APP_VER}" "${APPEX}/Contents/Info.plist"
+"$PB" -c "Set :CFBundleVersion ${APP_BUILD}" "${APPEX}/Contents/Info.plist"
+
+echo "▸ 签名（先 appex 后主 App；有开发证书就用证书，小组件沙盒例外才稳）"
+SIGN_ID=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/{print $2; exit}')
+if [ -n "${SIGN_ID}" ]; then
+  codesign --force --sign "${SIGN_ID}" --entitlements Widget/Widget.entitlements "${APPEX}"
+  codesign --force --sign "${SIGN_ID}" "${BUNDLE}"
+else
+  codesign --force --sign - --entitlements Widget/Widget.entitlements "${APPEX}"
+  codesign --force --sign - "${BUNDLE}"
+fi
 
 echo "▸ 校验"
 codesign --verify --deep --strict "${BUNDLE}" && echo "签名 OK"
