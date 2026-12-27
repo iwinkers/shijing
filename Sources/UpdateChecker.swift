@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import CryptoKit
 
 /// 点侧边栏左上角的版本号触发：查 GitHub Releases 的最新版本，比对后给出提示。
 enum UpdateChecker {
@@ -206,12 +207,60 @@ enum UpdateChecker {
     private enum UpdateError: LocalizedError {
         case network
         case install
+        case checksum
 
         var errorDescription: String? {
             switch self {
             case .network: return "更新包下载失败（直连与加速镜像都没拿到）"
             case .install: return "安装包校验没通过（包内版本与线上版本不一致，或挂载失败）"
+            case .checksum: return "下载到的更新包不完整（大小或指纹对不上）"
             }
+        }
+    }
+
+    /// 仓库里的更新清单：指向本轮 dmg 的国内高速直链（豆包 CDN），并带大小与 SHA256
+    struct UpdateManifest {
+        var dmgURL: URL
+        var size: Int?
+        var sha256: String?
+    }
+
+    /// 读 data/update.json（三源并行），只有版本号与本轮目标一致才认，避免 CDN 缓存旧清单把下载带偏
+    private static func fetchUpdateManifest(for version: String) async -> UpdateManifest? {
+        let sources = [
+            "https://raw.githubusercontent.com/iwinkers/shijing/main/data/update.json",
+            "https://cdn.jsdelivr.net/gh/iwinkers/shijing@main/data/update.json",
+            "https://ghproxy.net/https://raw.githubusercontent.com/iwinkers/shijing/main/data/update.json"
+        ]
+        struct ManifestJSON: Decodable {
+            let version: String
+            let dmg: String
+            let size: Int?
+            let sha256: String?
+        }
+        return await withTaskGroup(of: ManifestJSON?.self) { group -> UpdateManifest? in
+            for source in sources {
+                group.addTask {
+                    guard let url = URL(string: source) else { return nil }
+                    var request = URLRequest(url: url)
+                    request.timeoutInterval = 12
+                    request.cachePolicy = .reloadIgnoringLocalCacheData
+                    request.setValue("shijing-mac", forHTTPHeaderField: "User-Agent")
+                    guard let (data, response) = try? await URLSession.shared.data(for: request),
+                          (response as? HTTPURLResponse)?.statusCode == 200,
+                          let json = try? JSONDecoder().decode(ManifestJSON.self, from: data) else {
+                        return nil
+                    }
+                    return json
+                }
+            }
+            var picked: UpdateManifest?
+            for await json in group {
+                guard picked == nil, let json, compare(json.version, version) == 0,
+                      let dmgURL = URL(string: json.dmg), dmgURL.scheme == "https" else { continue }
+                picked = UpdateManifest(dmgURL: dmgURL, size: json.size, sha256: json.sha256)
+            }
+            return picked
         }
     }
 
@@ -229,7 +278,10 @@ enum UpdateChecker {
                     "https://github.com/\(repo)/releases/download/v\(version)/shijing-\(version).dmg") else {
                     throw UpdateError.network
                 }
-                let dmgPath = try await downloadDMG(url: dmgURL, version: version, panel: panel)
+                panel.show("正在准备更新包…")
+                let manifest = await fetchUpdateManifest(for: version)
+                let dmgPath = try await downloadDMG(url: dmgURL, version: version,
+                                                   manifest: manifest, panel: panel)
                 panel.show("正在校验安装包…")
                 let staged = try prepareStagedApp(dmgPath: dmgPath, expectedVersion: version)
                 panel.show("正在安装，完成后将自动重启…")
@@ -256,21 +308,28 @@ enum UpdateChecker {
         }
     }
 
-    /// 直连优先，失败依次走两个加速镜像（GitHub 附件域名在国内常年抽风）
-    private static func downloadCandidates(for url: URL) -> [(url: URL, timeout: TimeInterval)] {
+    /// 下载顺序：先走仓库清单里的国内直链（豆包 CDN，实测 8MB 约 3 秒），
+    /// 再走两个 GitHub 加速镜像（实测 gh-proxy.com 约 120KB/s，ghproxy.net 更慢，所以给足超时），
+    /// 最后才直连 GitHub（国内附件域名常年卡死，只留很短窗口）。
+    private static func downloadCandidates(for url: URL, manifest: UpdateManifest?)
+        -> [(label: String, url: URL, timeout: TimeInterval)] {
+        var list: [(String, URL, TimeInterval)] = []
+        if let manifest { list.append(("直链", manifest.dmgURL, 60)) }
         let raw = url.absoluteString
-        var list: [(URL, TimeInterval)] = [(url, 15)]
-        for prefix in ["https://gh-proxy.com/", "https://ghproxy.net/"] {
-            if let mirror = URL(string: prefix + raw) { list.append((mirror, 30)) }
-        }
+        if let mirror = URL(string: "https://gh-proxy.com/" + raw) { list.append(("加速镜像", mirror, 200)) }
+        if let mirror = URL(string: "https://ghproxy.net/" + raw) { list.append(("备用镜像", mirror, 260)) }
+        list.append(("直连", url, 25))
         return list
     }
 
-    private static func downloadDMG(url: URL, version: String, panel: ProgressPanel) async throws -> String {
+    private static func downloadDMG(url: URL, version: String, manifest: UpdateManifest?,
+                                    panel: ProgressPanel) async throws -> String {
         var lastError: Error = UpdateError.network
-        for (index, candidate) in downloadCandidates(for: url).enumerated() {
+        for (index, candidate) in downloadCandidates(for: url, manifest: manifest).enumerated() {
             do {
-                panel.show(index == 0 ? "正在下载更新包…" : "正在通过加速镜像下载…")
+                panel.show(index == 0 && manifest != nil
+                           ? "正在下载更新包…"
+                           : "正在通过加速镜像下载（包稍大，请稍等）…")
                 var request = URLRequest(url: candidate.url)
                 request.timeoutInterval = candidate.timeout
                 request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -279,15 +338,23 @@ enum UpdateChecker {
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200, !data.isEmpty else {
                     throw UpdateError.network
                 }
+                // 完整性校验：大小必须完全一致；有指纹就再比一次 SHA256
+                if let expected = manifest?.size, expected != data.count {
+                    throw UpdateError.checksum
+                }
+                if let expected = manifest?.sha256, !expected.isEmpty {
+                    let digest = SHA256.hash(data: data).compactMap { String(format: "%02x", $0) }.joined()
+                    guard digest.lowercased() == expected.lowercased() else { throw UpdateError.checksum }
+                }
                 let dest = URL(fileURLWithPath: NSTemporaryDirectory())
                     .appendingPathComponent("shijing-update-\(version).dmg")
                 try? FileManager.default.removeItem(at: dest)
                 try data.write(to: dest)
-                NSLog("✓ 更新包已下载：%d 字节（源 %d）", data.count, index)
+                NSLog("✓ 更新包已下载：%d 字节（源 %@）", data.count, candidate.label)
                 return dest.path
             } catch {
                 lastError = error
-                NSLog("✗ 更新包源 %d 失败：%@", index, error.localizedDescription)
+                NSLog("✗ 更新包源 %@ 失败：%@", candidate.label, error.localizedDescription)
             }
         }
         throw lastError
