@@ -1,12 +1,12 @@
 {
-  "version": "1.77.9",
+  "version": "1.77.10",
   "dmg": "https://aka.doubaocdn.com/s/eUgikVhsFw",
-  "size": 8539856,
-  "sha256": "fc6cb91319f030d25b276fdcd94f9d038bab3a4295bbeba950c749cc065570e6",
+  "size": 8542437,
+  "sha256": "4f04d4f63f67d3f17531cf327cc465240729dd2470e95cb06a0727c4355578cc",
   "published": "2026-12-28",
-  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.9/shijing-1.77.9.dmg",
+  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.10/shijing-1.77.10.dmg",
   "mirrors": [
-    "https://aka.doubaocdn.com/s/sa5mepdM5g"
+    "https://aka.doubaocdn.com/s/7tF9jf1mut"
   ],
-  "notes": "中国队排名卡说明完整显示：卡片随内容长高、整行等高，不再截断"
+  "notes": "性能优化：赛程进行中判定复用日期格式化器、日历按日缓存比赛、品牌图标与新闻分组排序减少重复计算"
 }

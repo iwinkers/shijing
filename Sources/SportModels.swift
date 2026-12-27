@@ -224,9 +224,10 @@ final class DataStore {
         yangPhoto = str(root["YANG_PHOTO"]) ?? ""
         resLabel = decode([String: String].self, root["RES"]) ?? [:]
         catLabel = decode([String: String].self, root["CAT"]) ?? [:]
-        // 数据换新：日历的「哪天有赛事」缓存和乒乓球按日缓存都要作废
+        // 数据换新：日历的「哪天有赛事」缓存和乒乓球/足篮按日缓存都要作废
         eventDaysCache = nil
         ppDayCache.removeAll()
+        matchDayCache.removeAll()
     }
 
     private static let stampParser: DateFormatter = {
@@ -431,13 +432,18 @@ final class DataStore {
     }
 
     /// 比赛是否进行中（开赛起 3 小时窗口）
-    static func isLive(_ m: Match) -> Bool {
-        guard m.res == "todo", let d = m.date, let t = m.time else { return false }
+    /// 格式化器复用：赛程渲染时每场都调 isLive，逐次新建 DateFormatter 初始化很贵，会拖慢切栏目
+    private static let liveFormatter: DateFormatter = {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "zh_CN")
         fmt.timeZone = TimeZone(identifier: "Asia/Shanghai")
         fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        guard let start = fmt.date(from: d + " " + t + ":00") else { return false }
+        return fmt
+    }()
+
+    static func isLive(_ m: Match) -> Bool {
+        guard m.res == "todo", let d = m.date, let t = m.time else { return false }
+        guard let start = liveFormatter.date(from: d + " " + t + ":00") else { return false }
         let end = start.addingTimeInterval(3 * 3600)
         let now = Date()
         return now >= start && now < end
@@ -467,8 +473,13 @@ final class DataStore {
         }
     }
 
-    /// 某日（YYYY-MM-DD）的足球篮球比赛
-    func matches(on day: String) -> [Match] { matches.filter { $0.date == day } }
+    /// 某日（YYYY-MM-DD）的足球篮球比赛（按日缓存：日历 31 个日期格各查一次，不缓存就重复全量扫描 31 遍）
+    func matches(on day: String) -> [Match] {
+        if let cached = matchDayCache[day] { return cached }
+        let result = matches.filter { $0.date == day }
+        matchDayCache[day] = result
+        return result
+    }
     /// 某日乒乓球赛事（结果按日缓存，日历来回翻月/点日期不用重复解析日期）
     func ppEvents(on day: String) -> [PpEvent] {
         if let cached = ppDayCache[day] { return cached }
@@ -484,6 +495,7 @@ final class DataStore {
     }
 
     private var ppDayCache: [String: [PpEvent]] = [:]
+    private var matchDayCache: [String: [Match]] = [:]
 
     /// 有赛事的日期集合，算一次缓存起来；数据换新时（apply）会把缓存清掉，
     /// 否则日历会一直停在旧数据上（此前 lazy 只算一次，远端刷新后日历是空的）

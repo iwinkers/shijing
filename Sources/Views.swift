@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.77.9"
+    static let appVersion = "1.77.10"
 }
 
 // MARK: - 根视图
@@ -575,12 +575,12 @@ struct NewsListView: View {
             guard let d = item.date else { return "更早" }
             return DateParsing.dayHeader.string(from: d)
         }
-        // 分组按「本组最新一条的时间」从新到旧，单条无日期时落到最后的「更早」
-        return grouped.sorted { a, b in
-            let da = a.value.compactMap(\.date).max() ?? .distantPast
-            let db = b.value.compactMap(\.date).max() ?? .distantPast
-            return da > db
-        }
+        // 分组按「本组最新一条的时间」从新到旧，单条无日期时落到最后的「更早」。
+        // 每组 max 日期只算一次再排序（旧写法在比较器里反复 compactMap.max，O(n log n) 次日期扫描）
+        return grouped
+            .map { (key: $0.key, items: $0.value, maxDate: $0.value.compactMap(\.date).max() ?? .distantPast) }
+            .sorted { $0.maxDate > $1.maxDate }
+            .map { ($0.key, $0.items) }
     }
 
     @State private var hoveredID: NewsItem.ID?
@@ -1213,10 +1213,15 @@ struct BrandIcon: View {
     var size: CGFloat
     @Environment(\.colorScheme) private var colorScheme
 
+    /// 图标按外观缓存：BrandHeader 随云状态重绘，不必每次 body 都从磁盘读 PNG
+    private static var iconCache: [String: NSImage] = [:]
+
     private var image: NSImage? {
         let name = colorScheme == .dark ? "AppIconDark" : "AppIconLight"
+        if let cached = Self.iconCache[name] { return cached }
         if let url = Bundle.main.url(forResource: name, withExtension: "png"),
            let img = NSImage(contentsOf: url) {
+            Self.iconCache[name] = img
             return img
         }
         return NSApp.applicationIconImage
