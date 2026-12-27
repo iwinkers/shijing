@@ -17,25 +17,39 @@ struct GlassTabsBar: View {
     }
 
     var body: some View {
-        if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: 16) {
-                HStack(spacing: 3) {
-                    ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
-                        tab(index: index, title: title)
-                            .glassEffect(index == selected ? .regular.tint(.white.opacity(0.55)).interactive() : .identity, in: .capsule)
-                            .glassEffectID(index == selected ? "glassTabPill" : "glassTabSlot\(index)",
-                                           in: pillSpace)
+        // 轨道不再由 SwiftUI 自己铺液态玻璃：那层玻璃是奶白的，压在卡片上会把下面的
+        // 底色和文字全部糊成一片。毛玻璃改由 AppKit 的 NSVisualEffectView（withinWindow）
+        // 垫在背后，才能真的把下方卡片的颜色透上来；这里只放选中胶囊和细描边。
+        track
+    }
+
+    private var track: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
+                tab(index: index, title: title)
+                    .background {
+                        if index == selected {
+                            Capsule()
+                                .fill(Color(nsColor: .textBackgroundColor).opacity(scheme == .dark ? 0.42 : 0.86))
+                                .matchedGeometryEffect(id: "tabPill", in: pillSpace)
+                                .shadow(color: .black.opacity(0.10), radius: 2, y: -1)
+                        }
                     }
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 6)
-                .glassEffect(.regular, in: .capsule)
-                .glassEffectID("glassTabTrack", in: pillSpace)
             }
-            .animation(.spring(response: 0.42, dampingFraction: 0.74), value: selected)
-        } else {
-            legacyBar
         }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: Capsule())
+        .background(Color.white.opacity(scheme == .dark ? 0.04 : 0.10), in: Capsule())
+        .overlay(
+            Capsule().strokeBorder(
+                LinearGradient(colors: [.white.opacity(scheme == .dark ? 0.22 : 0.85),
+                                        .white.opacity(scheme == .dark ? 0.06 : 0.25)],
+                               startPoint: .top, endPoint: .bottom),
+                lineWidth: 0.7)
+        )
+        .shadow(color: .black.opacity(scheme == .dark ? 0.30 : 0.10), radius: 8, y: 2)
+        .animation(.spring(response: 0.42, dampingFraction: 0.74), value: selected)
     }
 
     private func tab(index: Int, title: String) -> some View {
