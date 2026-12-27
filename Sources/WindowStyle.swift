@@ -109,29 +109,47 @@ final class WindowStyle: ObservableObject {
             guard let root = window.contentView,
                   let split = findSplitView(root),
                   let sidebar = sidebarColumn(in: split) else { continue }
+            // 侧栏容器本身可能是「玻璃层」，而侧栏内容就住在玻璃层的 ContentHolderView 里：
+            // 直接把玻璃 alpha 调低会把内容一起冲淡（侧栏整片发灰、字看不清）。
+            // 所以实色板塞进玻璃层自己的内容容器最底层——玻璃材质之上、内容之下——
+            // 由它盖住玻璃，玻璃永远保持 alpha 1。
+            let host = glassHost(for: sidebar) ?? sidebar
             let plate: SidebarPlateView
-            if let existing = sidebar.subviews.compactMap({ $0 as? SidebarPlateView }).first {
+            if let existing = host.subviews.compactMap({ $0 as? SidebarPlateView }).first {
                 plate = existing
             } else {
                 plate = SidebarPlateView()
                 plate.autoresizingMask = [.width, .height]
-                plate.frame = sidebar.bounds
-                if let first = sidebar.subviews.first {
-                    sidebar.addSubview(plate, positioned: .below, relativeTo: first)
+                plate.frame = host.bounds
+                if let first = host.subviews.first {
+                    host.addSubview(plate, positioned: .below, relativeTo: first)
                 } else {
-                    sidebar.addSubview(plate)
+                    host.addSubview(plate)
                 }
             }
-            let dark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            // 深色：玻璃整层关掉（否则采到亮壁纸把侧栏洗灰），侧栏亮度由滑杆控制的实色板决定
+            if plate.superview != host {
+                plate.removeFromSuperview()
+                plate.autoresizingMask = [.width, .height]
+                plate.frame = host.bounds
+                host.addSubview(plate, positioned: .below, relativeTo: host.subviews.first)
+            }
+            plate.frame = host.bounds
             plate.alphaValue = opacity
-            // 侧栏玻璃里包着侧栏内容，不能整层藏掉（会连内容一起消失）；
-            // 深色下窗口已是实底，玻璃采到的是窗口内的深色，自然不会再被亮壁纸洗灰
             for glass in glassViews(in: sidebar) {
                 glass.isHidden = false
-                glass.alphaValue = dark ? 1 : 1 - 0.88 * opacity
+                glass.alphaValue = 1
             }
         }
+    }
+
+    /// 侧栏玻璃层里装载内容的容器（NSGlassEffectView → ContentHolderView）；
+    /// 找不到就返回玻璃层自己，实色板照样能盖住材质。
+    private static func glassHost(for sidebar: NSView) -> NSView? {
+        guard let glass = glassViews(in: sidebar).first else { return nil }
+        if let holder = glass.subviews.first(where: { String(describing: type(of: $0)).contains("ContentHolder") }) {
+            return holder
+        }
+        return glass
     }
 
     /// 侧栏列容器：左起、比整列窄、且不是那个 15pt 宽的边缘交互条
