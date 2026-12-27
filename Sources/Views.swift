@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.77.6"
+    static let appVersion = "1.77.7"
 }
 
 // MARK: - 根视图
@@ -146,6 +146,8 @@ struct RootView: View {
                 }
             }
             .opacity(contentFade)
+            // 大标题再往上一点：把详情区整体向标题栏安全区内收 20pt（标题栏透明、详情左上角无控件，不会遮挡）
+            .padding(.top, -20)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .navigationSplitViewColumnWidth(min: 380, ideal: 860, max: 2000)
         }
