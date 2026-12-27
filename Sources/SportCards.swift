@@ -469,6 +469,155 @@ final class RankCardView: SportRowView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
+/// 世界排名宫格卡：一块圆角卡里放「国家 · 名次 · 积分变化 · 来源更新」，
+/// 和赛程卡同一套容器（14 圆角、浅色白底 / 深色半透白、1pt 描边、悬停微亮）
+final class RankGridCardView: NSView {
+    private let card = NSView()
+    private var hovered = false { didSet { applyLook() } }
+    private static let cardRadius: CGFloat = 14
+
+    private func applyLook() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let fill = dark ? NSColor.white.withAlphaComponent(hovered ? 0.10 : 0.055)
+                            : (hovered ? NSColor(white: 0.96, alpha: 1) : .white)
+            let border = dark ? NSColor.white.withAlphaComponent(hovered ? 0.16 : 0.10)
+                              : NSColor.black.withAlphaComponent(0.09)
+            card.layer?.cornerRadius = Self.cardRadius
+            card.layer?.backgroundColor = fill.cgColor
+            card.layer?.borderWidth = 1
+            card.layer?.borderColor = border.cgColor
+        }
+    }
+
+    init(rank: Rank) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        card.wantsLayer = true
+        card.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(card)
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: trailingAnchor),
+            card.topAnchor.constraint(equalTo: topAnchor),
+            card.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 7
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
+        ])
+
+        // flagged() 返回的就是「🇨🇳 中国男足」，别再拼一次队名
+        let teamLabel = UI.label(text: DataStore.shared.flagged(rank.team),
+                                 font: .systemFont(ofSize: 14, weight: .semibold), lines: 1)
+        stack.addArrangedSubview(teamLabel)
+        teamLabel.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        let numRow = NSStackView()
+        numRow.orientation = .horizontal
+        numRow.alignment = .firstBaseline
+        numRow.spacing = 4
+        numRow.addArrangedSubview(UI.label(text: "世界第", font: .systemFont(ofSize: 12), color: .secondaryLabelColor))
+        numRow.addArrangedSubview(UI.label(text: "\(rank.rank ?? 0)", font: .systemFont(ofSize: 26, weight: .bold)))
+        numRow.addArrangedSubview(UI.label(text: "位", font: .systemFont(ofSize: 12), color: .secondaryLabelColor))
+        stack.addArrangedSubview(numRow)
+
+        let note = SportText.clip(rank.note ?? "", 90)
+        if !note.isEmpty {
+            let l = UI.label(text: note, font: .systemFont(ofSize: 12), color: .secondaryLabelColor, lines: 3)
+            stack.addArrangedSubview(l)
+            l.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
+        let sport: String? = rank.sport == "football" ? "足球" : (rank.sport == "basketball" ? "篮球" : nil)
+        let meta = SportText.join(rank.org, sport, rank.upd.map { "更新 \($0)" })
+        if !meta.isEmpty {
+            let l = UI.label(text: meta, font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor, lines: 1)
+            stack.addArrangedSubview(l)
+            l.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
+        applyLook()
+        addTrackingArea(NSTrackingArea(rect: .zero,
+                                       options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+}
+
+/// 世界排名宫格：两列等宽卡片，行内等高，卡与卡之间 14pt 呼吸间距
+final class RankGrid: NSView {
+    init(ranks: [Rank], columns: Int = 2) {
+        super.init(frame: .zero)
+        let outer = NSStackView()
+        outer.orientation = .vertical
+        outer.alignment = .leading
+        outer.spacing = 14
+        outer.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(outer)
+        NSLayoutConstraint.activate([
+            outer.leadingAnchor.constraint(equalTo: leadingAnchor),
+            outer.trailingAnchor.constraint(equalTo: trailingAnchor),
+            outer.topAnchor.constraint(equalTo: topAnchor),
+            outer.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+
+        let gap: CGFloat = 14
+        var rows: [(NSStackView, [RankGridCardView])] = []
+        for (i, r) in ranks.enumerated() {
+            if i % columns == 0 {
+                let rs = NSStackView()
+                rs.orientation = .horizontal
+                rs.alignment = .top
+                rs.spacing = gap
+                rs.translatesAutoresizingMaskIntoConstraints = false
+                outer.addArrangedSubview(rs)
+                rs.widthAnchor.constraint(equalTo: outer.widthAnchor).isActive = true
+                rows.append((rs, []))
+            }
+            guard let last = rows.last else { continue }
+            let c = RankGridCardView(rank: r)
+            last.0.addArrangedSubview(c)
+            rows[rows.count - 1].1.append(c)
+        }
+
+        // 每格等宽：直接按「行宽 / 列数」减掉间距算，fillEqually 在这里不生效（会被卡片的固有宽度带偏）
+        let perColumn = 1.0 / CGFloat(columns)
+        let gapShare = gap * CGFloat(columns - 1) / CGFloat(columns)
+        for (rs, cards) in rows {
+            for c in cards {
+                c.widthAnchor.constraint(equalTo: rs.widthAnchor, multiplier: perColumn,
+                                         constant: -gapShare).isActive = true
+            }
+            // 行内等高：摘要长短不一时卡片不会一高一低
+            for c in cards.dropFirst() {
+                c.heightAnchor.constraint(equalTo: cards[0].heightAnchor).isActive = true
+            }
+        }
+        // 末行不满时补透明占位，保持每格同宽
+        for (rs, cards) in rows where cards.count < columns {
+            guard let first = cards.first else { continue }
+            let spacer = NSView()
+            spacer.translatesAutoresizingMaskIntoConstraints = false
+            rs.addArrangedSubview(spacer)
+            spacer.widthAnchor.constraint(equalTo: first.widthAnchor).isActive = true
+        }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}
+
 // MARK: - 名单
 
 final class SquadView: NSView {

@@ -565,8 +565,10 @@ final class RankPanel: NSView {
 
         root.addArrangedSubview(SportList.sectionHeader("世界排名"))
         let rows = DataStore.shared.ranks
-        for (i, r) in rows.enumerated() {
-            addRow(root, RankCardView(rank: r), last: i == rows.count - 1)
+        if !rows.isEmpty {
+            let grid = RankGrid(ranks: rows)
+            root.addArrangedSubview(grid)
+            grid.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         }
 
         // ITTF 排名

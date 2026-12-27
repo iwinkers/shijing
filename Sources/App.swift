@@ -5,6 +5,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        // 新闻 / 体育拉到新内容时发系统通知，先在这里把授权与前台横幅准备好
+        Notifier.shared.prepare()
+        // 调试口：SHIJING_NOTIFY_TEST=1 启动时发一条测试通知，用来核对授权与横幅
+        if ProcessInfo.processInfo.environment["SHIJING_NOTIFY_TEST"] == "1" {
+            Notifier.shared.post(key: "test", title: "市井 · 通知测试",
+                                 body: "新闻 / 体育有新内容时会这样提醒你")
+        }
         // 体育数据在后台先解析好，避免第一次点体育栏目时才在主线程解 275KB JSON
         DispatchQueue.global(qos: .userInitiated).async {
             _ = DataStore.shared.news.count

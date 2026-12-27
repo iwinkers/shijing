@@ -268,9 +268,16 @@ final class DataStore {
                 }
             }
             guard let root = bestRoot else { return }
+            let oldCount = self.news.count
             self.apply(root: root)
             NotificationCenter.default.post(name: .sportDataUpdated, object: nil)
             NSLog("✓ 体育数据已更新到 %@（%d 条）", DateParsing.stamp.string(from: bestStamp), self.news.count)
+            // 体育栏目有内容变动就通知一声，切回 App 也能立刻知道新战报到了
+            let added = max(0, self.news.count - oldCount)
+            let body = added > 0
+                ? "最新消息新增 \(added) 条，共 \(self.news.count) 条（更新至 \(DateParsing.stamp.string(from: bestStamp))）"
+                : "最新消息内容已更新，共 \(self.news.count) 条（更新至 \(DateParsing.stamp.string(from: bestStamp))）"
+            Notifier.shared.post(key: "sport", title: "市井 · 体育有更新", body: body)
         }
     }
 
