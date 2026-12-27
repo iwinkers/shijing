@@ -18,12 +18,12 @@ struct SportScheduleProvider: TimelineProvider {
         let now = Date()
         func day(_ offset: Int) -> Date { cal.date(byAdding: .day, value: offset, to: now) ?? now }
         let rows = [
-            SportWidgetRow(emoji: "⚽️", name: "中国男足", headline: "vs 韩国", sub: "世预赛",
-                           date: day(2), endDate: nil, timeText: "19:30", live: false),
-            SportWidgetRow(emoji: "🏀", name: "中国男篮", headline: "vs 日本", sub: "亚预赛",
-                           date: day(5), endDate: nil, timeText: "19:30", live: false),
-            SportWidgetRow(emoji: "🏓", name: "乒乓球", headline: "WTT 冠军赛", sub: nil,
-                           date: day(9), endDate: day(14), timeText: nil, live: false),
+            SportWidgetRow(emoji: "⚽️", headline: "中国男足 🇨🇳 vs 韩国男足 🇰🇷", compact: "男足 🇨🇳 vs 韩国 🇰🇷",
+                           sub: "世预赛", date: day(2), endDate: nil, timeText: "19:30", live: false),
+            SportWidgetRow(emoji: "🏀", headline: "中国男篮 🇨🇳 vs 日本男篮 🇯🇵", compact: "男篮 🇨🇳 vs 日本 🇯🇵",
+                           sub: "亚预赛", date: day(5), endDate: nil, timeText: "19:30", live: false),
+            SportWidgetRow(emoji: "🏓", headline: "WTT 冠军赛", compact: "WTT 冠军赛",
+                           sub: nil, date: day(9), endDate: day(14), timeText: nil, live: false),
         ]
         return SportScheduleEntry(date: now, rows: rows)
     }
@@ -107,7 +107,7 @@ struct SportScheduleWidgetView: View {
     private var family: WidgetFamily { familyOverride ?? envFamily }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: family == .systemSmall ? 13 : 10) {
+        VStack(alignment: .leading, spacing: family == .systemSmall ? 8 : 10) {
             header
             ForEach(Array(entry.rows.enumerated()), id: \.offset) { _, row in
                 family == .systemSmall ? AnyView(smallRow(row)) : AnyView(mediumRow(row))
@@ -146,30 +146,40 @@ struct SportScheduleWidgetView: View {
         }
     }
 
-    /// 小卡：项目 + 最近一场日期（队伍用短名：女足 / 男篮，避免截断）
+    /// 小卡：两行——上行 emoji + 紧凑对阵（男篮 🇨🇳 vs 卡塔尔 🇶🇦），下行日期
     private func smallRow(_ row: SportWidgetRow) -> some View {
-        HStack(spacing: 6) {
-            Text(row.emoji).font(.system(size: 14))
-            Text(row.name.hasPrefix("中国") ? String(row.name.dropFirst(2)) : row.name)
-                .font(.system(size: 12.5, weight: .medium))
-                .lineLimit(1)
-            Spacer(minLength: 2)
-            Text(dateLabel(row))
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(row.live ? AnyShapeStyle(widgetAccent)
-                                 : row.date == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
-                .lineLimit(1)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                Text(row.emoji).font(.system(size: 12))
+                Text(row.compact)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            HStack(spacing: 4) {
+                Text(dateLabel(row))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(row.live ? AnyShapeStyle(widgetAccent)
+                                     : row.date == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
+                    .lineLimit(1)
+                if row.live {
+                    Text("进行中")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(widgetAccent)
+                } else if let badge = badgeLabel(row, now: entry.date) {
+                    Text(badge)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(widgetAccent)
+                }
+            }
+            .padding(.leading, 17)
         }
     }
 
-    /// 中卡：项目 + 对阵/赛事 + 日期与倒计时
+    /// 中卡：emoji + 完整对阵（中国男篮 🇨🇳 vs 卡塔尔男篮 🇶🇦）+ 日期与倒计时
     private func mediumRow(_ row: SportWidgetRow) -> some View {
         HStack(spacing: 8) {
             Text(row.emoji).font(.system(size: 15))
-            Text(row.name)
-                .font(.system(size: 12, weight: .semibold))
-                .lineLimit(1)
-                .frame(width: 50, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.headline)
                     .font(.system(size: 11.5, weight: .medium))

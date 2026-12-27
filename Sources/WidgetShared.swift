@@ -191,11 +191,55 @@ func loadSportWidgetSnapshot() -> SportWidgetSnapshot? {
 
 // MARK: - 某个时刻的「最近一场」
 
+/// 常见对手国家/地区名 → ISO 3166-1 alpha-2，用于生成国旗 emoji；查不到就不挂旗
+private let sportCountryCodes: [String: String] = [
+    "中国": "CN", "加拿大": "CA", "美国": "US", "墨西哥": "MX", "哥斯达黎加": "CR", "巴拿马": "PA",
+    "洪都拉斯": "HN", "牙买加": "JM", "特立尼达和多巴哥": "TT", "波多黎各": "PR", "古巴": "CU",
+    "巴西": "BR", "阿根廷": "AR", "乌拉圭": "UY", "哥伦比亚": "CO", "智利": "CL", "秘鲁": "PE",
+    "厄瓜多尔": "EC", "委内瑞拉": "VE", "巴拉圭": "PY", "玻利维亚": "BO",
+    "日本": "JP", "韩国": "KR", "朝鲜": "KP", "伊朗": "IR", "伊拉克": "IQ", "澳大利亚": "AU",
+    "新西兰": "NZ", "乌兹别克斯坦": "UZ", "哈萨克斯坦": "KZ", "塔吉克斯坦": "TJ", "吉尔吉斯斯坦": "KG",
+    "土库曼斯坦": "TM", "印度尼西亚": "ID", "巴勒斯坦": "PS", "巴林": "BH", "泰国": "TH",
+    "菲律宾": "PH", "越南": "VN", "马尔代夫": "MV", "马来西亚": "MY", "黎巴嫩": "LB",
+    "沙特阿拉伯": "SA", "卡塔尔": "QA", "阿联酋": "AE", "阿曼": "OM", "科威特": "KW",
+    "约旦": "JO", "叙利亚": "SY", "也门": "YE", "印度": "IN", "孟加拉国": "BD", "斯里兰卡": "LK",
+    "尼泊尔": "NP", "巴基斯坦": "PK", "蒙古": "MN", "缅甸": "MM", "柬埔寨": "KH", "老挝": "LA",
+    "新加坡": "SG", "关岛": "GU", "中国香港": "HK", "中国澳门": "MO",
+    "意大利": "IT", "法国": "FR", "西班牙": "ES", "德国": "DE", "葡萄牙": "PT", "荷兰": "NL",
+    "比利时": "BE", "英格兰": "GB", "苏格兰": "GB", "威尔士": "GB", "爱尔兰": "IE", "瑞士": "CH",
+    "奥地利": "AT", "瑞典": "SE", "挪威": "NO", "丹麦": "DK", "芬兰": "FI", "冰岛": "IS",
+    "波兰": "PL", "捷克": "CZ", "斯洛伐克": "SK", "匈牙利": "HU", "罗马尼亚": "RO", "保加利亚": "BG",
+    "塞尔维亚": "RS", "克罗地亚": "HR", "斯洛文尼亚": "SI", "波黑": "BA", "黑山": "ME",
+    "北马其顿": "MK", "阿尔巴尼亚": "AL", "希腊": "GR", "土耳其": "TR", "乌克兰": "UA",
+    "俄罗斯": "RU", "白俄罗斯": "BY", "立陶宛": "LT", "拉脱维亚": "LV", "爱沙尼亚": "EE",
+    "格鲁吉亚": "GE", "亚美尼亚": "AM", "阿塞拜疆": "AZ", "塞浦路斯": "CY", "以色列": "IL",
+    "南非": "ZA", "尼日利亚": "NG", "加纳": "GH", "喀麦隆": "CM", "塞内加尔": "SN", "摩洛哥": "MA",
+    "突尼斯": "TN", "阿尔及利亚": "DZ", "埃及": "EG", "马里": "ML", "布基纳法索": "BF",
+    "几内亚": "GN", "科特迪瓦": "CI", "民主刚果": "CD", "刚果": "CG", "安哥拉": "AO",
+    "莫桑比克": "MZ", "津巴布韦": "ZW", "赞比亚": "ZM", "肯尼亚": "KE", "坦桑尼亚": "TZ",
+    "乌干达": "UG", "卢旺达": "RW", "埃塞俄比亚": "ET", "苏丹": "SD", "利比亚": "LY",
+    "毛里塔尼亚": "MR", "尼日尔": "NE", "乍得": "TD", "马拉维": "MW", "马达加斯加": "MG",
+    "毛里求斯": "MU", "塞舌尔": "SC", "科摩罗": "KM", "莱索托": "LS", "斯威士兰": "SZ",
+    "博茨瓦纳": "BW", "纳米比亚": "NA", "佛得角": "CV", "冈比亚": "GM", "塞拉利昂": "SL",
+    "利比里亚": "LR", "多哥": "TG", "贝宁": "BJ", "赤道几内亚": "GQ", "加蓬": "GA",
+    "圣多美和普林西比": "ST", "几内亚比绍": "GW", "布隆迪": "BI", "南苏丹": "SS", "索马里": "SO",
+    "吉布提": "DJ", "厄立特里亚": "ER", "斐济": "FJ", "巴布亚新几内亚": "PG", "所罗门群岛": "SB",
+    "瓦努阿图": "VU", "萨摩亚": "WS", "汤加": "TO", "塔希提": "PF", "新喀里多尼亚": "NC",
+]
+
+/// 国家名 → 国旗 emoji（区域指示符字母）
+func sportCountryFlag(_ name: String) -> String? {
+    guard let code = sportCountryCodes[name] else { return nil }
+    let scalars = code.unicodeScalars.compactMap { UnicodeScalar(0x1F1E6 + $0.value - 65) }
+    guard scalars.count == 2 else { return nil }
+    return String(String.UnicodeScalarView(scalars))
+}
+
 /// 小组件一行要显示的内容
 struct SportWidgetRow {
     let emoji: String
-    let name: String          // 中国男足 / 中国女篮 / 乒乓球（暂无赛程时退回项目名）
-    let headline: String      // 对手或赛事名
+    let headline: String      // 中卡：中国男篮 🇨🇳 vs 卡塔尔男篮 🇶🇦 / 乒乓球赛事名
+    let compact: String       // 小卡：男篮 🇨🇳 vs 卡塔尔 🇶🇦 / 乒乓球赛事名
     let sub: String?          // 赛事名（足球篮球才有）
     let date: Date?
     let endDate: Date?        // 乒乓球闭幕日
@@ -209,15 +253,38 @@ func sportWidgetNextMatch(_ items: [SportWidgetItem], at now: Date,
     for item in items.sorted(by: { ($0.date + ($0.time ?? "")) < ($1.date + ($1.time ?? "")) }) {
         guard let start = SportWidgetTime.start(of: item) else { continue }
         if start.addingTimeInterval(3 * 3600) > now {
-            let headline = (item.opp?.isEmpty == false) ? "vs " + item.opp! : (item.title ?? "赛程待定")
-            // 标明具体队伍：中国男足 / 中国女足 / 中国男篮 / 中国女篮
-            let displayName = (item.team?.isEmpty == false) ? item.team! : name
-            return SportWidgetRow(emoji: emoji, name: displayName, headline: headline,
+            // 队别后缀：中国男篮 → 男篮；对手也补同类后缀（卡塔尔 → 卡塔尔男篮）
+            let team = (item.team?.isEmpty == false) ? item.team! : name
+            let suffix = String(team.suffix(2))
+            let ownFlag = sportCountryFlag("中国").map { " " + $0 } ?? ""
+            let ownFull = team + ownFlag
+            let ownShort = suffix + (sportCountryFlag("中国") ?? "")
+
+            func oppText(short: Bool) -> String? {
+                guard let opp = item.opp, !opp.isEmpty else { return nil }
+                // 复合占位对手（如「南非/委内瑞拉（附加赛2胜者）」）原样显示，不挂旗不补后缀
+                if opp.contains("/") || opp.contains("（") { return opp }
+                var base = opp
+                if base.hasSuffix(suffix) { base = String(base.dropLast(suffix.count)) }
+                let flag = sportCountryFlag(base) ?? ""
+                return base + (short ? "" : suffix) + (short ? flag : (flag.isEmpty ? "" : " " + flag))
+            }
+
+            let headline: String
+            let compact: String
+            if let full = oppText(short: false), let short = oppText(short: true) {
+                headline = ownFull + " vs " + full
+                compact = ownShort + " vs " + short
+            } else {
+                headline = item.title ?? "赛程待定"
+                compact = headline
+            }
+            return SportWidgetRow(emoji: emoji, headline: headline, compact: compact,
                                   sub: item.title, date: start, endDate: nil,
                                   timeText: item.time, live: start <= now)
         }
     }
-    return SportWidgetRow(emoji: emoji, name: name, headline: "暂无赛程",
+    return SportWidgetRow(emoji: emoji, headline: "暂无赛程", compact: "暂无赛程",
                           sub: nil, date: nil, endDate: nil, timeText: nil, live: false)
 }
 
@@ -228,13 +295,15 @@ func sportWidgetNextPp(_ events: [SportWidgetPp], at now: Date) -> SportWidgetRo
         guard let s = SportWidgetTime.day(e.start),
               let en = SportWidgetTime.day(e.end) else { continue }
         if en >= today {
-            return SportWidgetRow(emoji: "🏓", name: "乒乓球",
-                                  headline: e.name ?? "赛事待定", sub: e.venue,
-                                  date: s, endDate: en, timeText: nil,
+            let title = e.name ?? "赛事待定"
+            // 小卡去年份（右上角已有年份），避免长赛事名截断
+            let shortTitle = title.replacingOccurrences(of: #" ?20\d{2}$"#, with: "", options: .regularExpression)
+            return SportWidgetRow(emoji: "🏓", headline: title, compact: shortTitle,
+                                  sub: e.venue, date: s, endDate: en, timeText: nil,
                                   live: s <= today && today <= en)
         }
     }
-    return SportWidgetRow(emoji: "🏓", name: "乒乓球", headline: "暂无赛程",
+    return SportWidgetRow(emoji: "🏓", headline: "暂无赛程", compact: "暂无赛程",
                           sub: nil, date: nil, endDate: nil, timeText: nil, live: false)
 }
 
