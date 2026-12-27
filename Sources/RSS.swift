@@ -39,7 +39,7 @@ final class RSSStore: ObservableObject {
     private var applyingCloud = false
 
     /// 订阅源内容统一归到这个分组（不进新闻栏目）
-    static let groupKey = "rss"
+    nonisolated static let groupKey = "rss"
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: key),
@@ -407,50 +407,60 @@ enum TextTools {
     }
 
     static func plainText(_ html: String) -> String {
-        var s = html
-        s = s.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+        var s = tagRegex.stringByReplacingMatches(in: html, range: NSRange(location: 0, length: (html as NSString).length), withTemplate: " ")
         let entities = ["&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">",
                         "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&mdash;": "—", "&hellip;": "…"]
         for (k, v) in entities { s = s.replacingOccurrences(of: k, with: v) }
-        s = s.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        s = wsRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: " ")
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func parseDate(_ raw: String) -> Date? {
-        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty else { return nil }
-
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = iso.date(from: s) { return d }
-        iso.formatOptions = [.withInternetDateTime]
-        if let d = iso.date(from: s) { return d }
-
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        let formats = [
-            "EEE, dd MMM yyyy HH:mm:ss Z",
-            "EEE, d MMM yyyy HH:mm:ss Z",
-            "EEE, dd MMM yyyy HH:mm Z",
-            "dd MMM yyyy HH:mm:ss Z",
-            "yyyy-MM-dd HH:mm:ss",
-            "yyyy-MM-dd HH:mm",
-            "yyyy-MM-dd"
-        ]
-        for f in formats {
-            formatter.dateFormat = f
-            if let d = formatter.date(from: s) { return d }
-        }
-        return nil
+    // 格式化器与正则全部静态复用：抓取解析在后台线程跑，逐条目新建 DateFormatter / 现编译正则很贵
+    private static let isoFrac: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let isoPlain: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+    private static let rfcFormatters: [DateFormatter] = [
+        "EEE, dd MMM yyyy HH:mm:ss Z",
+        "EEE, d MMM yyyy HH:mm:ss Z",
+        "EEE, dd MMM yyyy HH:mm Z",
+        "dd MMM yyyy HH:mm:ss Z",
+        "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-dd HH:mm",
+        "yyyy-MM-dd"
+    ].map { format in
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        f.dateFormat = format
+        return f
     }
-
-    static func stamp(_ date: Date?) -> String {
-        let d = date ?? Date()
+    private static let stampFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "Asia/Shanghai")
         f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return f.string(from: d)
+        return f
+    }()
+    private static let tagRegex = try! NSRegularExpression(pattern: "<[^>]+>")
+    private static let wsRegex = try! NSRegularExpression(pattern: "\\s+")
+
+    static func parseDate(_ raw: String) -> Date? {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        if let d = isoFrac.date(from: s) { return d }
+        if let d = isoPlain.date(from: s) { return d }
+        for f in rfcFormatters { if let d = f.date(from: s) { return d } }
+        return nil
+    }
+
+    static func stamp(_ date: Date?) -> String {
+        stampFormatter.string(from: date ?? Date())
     }
 }

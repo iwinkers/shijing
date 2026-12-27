@@ -196,13 +196,20 @@ final class NewsStore: ObservableObject {
         }
     }
 
+    /// 栏目固定顺序索引：排序比较器里不再每次 firstIndex 线性扫栏目表
+    private static let categoryOrder: [String: Int] = {
+        var m: [String: Int] = [:]
+        for (i, c) in CategoryInfo.all.enumerated() { m[c.key] = i }
+        return m
+    }()
+
     /// 严格按发布时间从新到旧；同一时刻再按栏目固定顺序、标题，保证每次打开顺序都一样
     private func sorted(_ list: [NewsItem]) -> [NewsItem] {
         list.sorted { a, b in
             let ka = a.sortKey, kb = b.sortKey
             if ka.0 != kb.0 { return ka.0 > kb.0 }
-            let ia = CategoryInfo.all.firstIndex { $0.key == a.category } ?? Int.max
-            let ib = CategoryInfo.all.firstIndex { $0.key == b.category } ?? Int.max
+            let ia = Self.categoryOrder[a.category] ?? Int.max
+            let ib = Self.categoryOrder[b.category] ?? Int.max
             if ia != ib { return ia < ib }
             if a.title != b.title { return a.title < b.title }
             return a.id < b.id
@@ -323,6 +330,15 @@ final class NewsStore: ObservableObject {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
         return try? enc.encode(items)
+    }
+
+    /// 供 CloudSync 在后台线程解码/编码（纯函数，不碰实例状态），
+    /// 让几 MB 的 iCloud JSON 读写与编解码不再占用主线程
+    nonisolated static func decodeCloudItems(_ data: Data) -> [NewsItem]? { decodeItems(data) }
+    nonisolated static func encodeCloudItems(_ list: [NewsItem]) -> Data? {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        return try? enc.encode(list)
     }
 
     /// 把云端新闻并入本地：按去重键取并集，同键取内容更完整的版本

@@ -151,6 +151,7 @@ enum UpdateChecker {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: url)
+        request.httpMethod = "HEAD" // 只为读跳转后的最终地址，不必把整页发布页 HTML 下载下来
         request.timeoutInterval = 10
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("shijing-mac", forHTTPHeaderField: "User-Agent")
@@ -290,7 +291,10 @@ enum UpdateChecker {
                 let dmgPath = try await downloadDMG(url: dmgURL, version: version,
                                                    manifest: manifest, panel: panel)
                 panel.show("正在校验安装包…")
-                let staged = try prepareStagedApp(dmgPath: dmgPath, expectedVersion: version)
+                // 挂载 dmg / 拷贝 .app / 卸载都是同步阻塞活儿，丢到后台，别卡住主线程让进度转圈停摆
+                let staged = try await Task.detached(priority: .userInitiated) {
+                    try Self.prepareStagedApp(dmgPath: dmgPath, expectedVersion: version)
+                }.value
                 panel.show("正在安装，完成后将自动重启…")
                 try installAndRelaunch(stagedApp: staged)
                 // 覆盖安装已交给后台脚本，稍等片刻退出主进程，由脚本拉起新包

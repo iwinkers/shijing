@@ -75,14 +75,18 @@ final class CloudSync: ObservableObject {
     var feedsURL: URL? { folderURL?.appendingPathComponent("feeds.json") }
 
     /// 侧边栏一行状态：文字 + 是否正常
+    private static let statusTime: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
     var statusLine: String {
         guard enabled else { return "iCloud 同步已关闭" }
         guard folderURL != nil else { return "未开启 iCloud 云盘" }
         guard let last = lastSync else { return "等待同步…" }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "HH:mm"
-        return "iCloud 已同步 · \(f.string(from: last))"
+        return "iCloud 已同步 · \(Self.statusTime.string(from: last))"
     }
 
     // MARK: 启停
@@ -145,6 +149,13 @@ final class CloudSync: ObservableObject {
 
     // MARK: 同步
 
+    /// 云端三个文件解码后的载荷（在后台线程读盘+解码，再回主线程合并）
+    private struct CloudFiles {
+        var news: [NewsItem]?
+        var read: CloudReadPayload?
+        var feeds: RSSSyncPayload?
+    }
+
     func syncNow(reason: String = "手动") {
         guard enabled else {
             state = "已关闭"
@@ -158,57 +169,57 @@ final class CloudSync: ObservableObject {
             return
         }
         busy = true
-        defer { busy = false }
-
         let store = NewsStore.shared
+        let rss = RSSStore.shared
         let newsFile = directory.appendingPathComponent("news.json")
         let readFile = directory.appendingPathComponent("read.json")
         let feedsFile = directory.appendingPathComponent("feeds.json")
 
-        var added = 0
-        if let data = try? Data(contentsOf: newsFile),
-           let list = store.decodeCloudData(data) {
-            added = store.absorbCloudNews(list)
-        }
-        if let data = try? Data(contentsOf: readFile),
-           let payload = CloudReadPayload.decode(data) {
-            store.absorbCloudRead(read: payload.read, unread: payload.unread)
-        }
+        Task { @MainActor in
+            defer { busy = false }
+            // 1) 读盘 + 解码全部离主线程：iCloud 按需下载、几 MB JSON 解码不再卡 UI
+            let files: CloudFiles = await Task.detached(priority: .utility) {
+                CloudFiles(
+                    news: (try? Data(contentsOf: newsFile)).flatMap { NewsStore.decodeCloudItems($0) },
+                    read: (try? Data(contentsOf: readFile)).flatMap { CloudReadPayload.decode($0) },
+                    feeds: (try? Data(contentsOf: feedsFile)).flatMap { try? JSONDecoder().decode(RSSSyncPayload.self, from: $0) }
+                )
+            }.value
 
-        // RSS 订阅源：按 url 双向合并，删除也传播
-        let rss = RSSStore.shared
-        var feedChanges = 0
-        if let data = try? Data(contentsOf: feedsFile),
-           let payload = try? JSONDecoder().decode(RSSSyncPayload.self, from: data) {
-            feedChanges = rss.absorbCloud(payload)
-        }
-        receivedCount += added
+            // 2) 合并在主线程（要改 store / rss 状态）
+            var added = 0
+            if let list = files.news { added = store.absorbCloudNews(list) }
+            if let p = files.read { store.absorbCloudRead(read: p.read, unread: p.unread) }
+            var feedChanges = 0
+            if let p = files.feeds { feedChanges = rss.absorbCloud(p) }
+            receivedCount += added
 
-        // 写回：内容一致就不落盘
-        applyingRemote = true
-        if let data = store.cloudNewsData() { writeIfChanged(data, to: newsFile) }
-        if let payload = store.cloudReadSnapshot(),
-           let data = try? JSONEncoder().encode(payload) {
-            writeIfChanged(data, to: readFile)
-        }
-        if let data = try? JSONEncoder().encode(rss.cloudSnapshot()) {
-            writeIfChanged(data, to: feedsFile)
-        }
-        applyingRemote = false
+            // 3) 主线程取快照（值拷贝），编码 + 写盘离主线程；内容一致就不落盘
+            applyingRemote = true
+            let newsSnapshot = store.items
+            let readSnapshot = store.cloudReadSnapshot()
+            let feedsSnapshot = rss.cloudSnapshot()
+            await Task.detached(priority: .utility) {
+                if let data = NewsStore.encodeCloudItems(newsSnapshot) { Self.writeIfChanged(data, to: newsFile) }
+                if let p = readSnapshot, let data = try? JSONEncoder().encode(p) { Self.writeIfChanged(data, to: readFile) }
+                if let data = try? JSONEncoder().encode(feedsSnapshot) { Self.writeIfChanged(data, to: feedsFile) }
+            }.value
+            applyingRemote = false
 
-        lastSync = Date()
-        healthy = true
-        if added > 0 || feedChanges > 0 {
-            var parts: [String] = []
-            if added > 0 { parts.append("\(added) 条新闻") }
-            if feedChanges > 0 { parts.append("\(feedChanges) 个订阅源") }
-            state = "已同步 · 从其它设备合并 " + parts.joined(separator: "、")
-        } else {
-            state = "已同步"
+            lastSync = Date()
+            healthy = true
+            if added > 0 || feedChanges > 0 {
+                var parts: [String] = []
+                if added > 0 { parts.append("\(added) 条新闻") }
+                if feedChanges > 0 { parts.append("\(feedChanges) 个订阅源") }
+                state = "已同步 · 从其它设备合并 " + parts.joined(separator: "、")
+            } else {
+                state = "已同步"
+            }
         }
     }
 
-    private func writeIfChanged(_ data: Data, to url: URL) {
+    private nonisolated static func writeIfChanged(_ data: Data, to url: URL) {
         if let old = try? Data(contentsOf: url), old == data { return }
         try? data.write(to: url, options: .atomic)
     }
