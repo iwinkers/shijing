@@ -194,7 +194,7 @@ func loadSportWidgetSnapshot() -> SportWidgetSnapshot? {
 /// 小组件一行要显示的内容
 struct SportWidgetRow {
     let emoji: String
-    let name: String          // 足球 / 篮球 / 乒乓球
+    let name: String          // 中国男足 / 中国女篮 / 乒乓球（暂无赛程时退回项目名）
     let headline: String      // 对手或赛事名
     let sub: String?          // 赛事名（足球篮球才有）
     let date: Date?
@@ -210,7 +210,9 @@ func sportWidgetNextMatch(_ items: [SportWidgetItem], at now: Date,
         guard let start = SportWidgetTime.start(of: item) else { continue }
         if start.addingTimeInterval(3 * 3600) > now {
             let headline = (item.opp?.isEmpty == false) ? "vs " + item.opp! : (item.title ?? "赛程待定")
-            return SportWidgetRow(emoji: emoji, name: name, headline: headline,
+            // 标明具体队伍：中国男足 / 中国女足 / 中国男篮 / 中国女篮
+            let displayName = (item.team?.isEmpty == false) ? item.team! : name
+            return SportWidgetRow(emoji: emoji, name: displayName, headline: headline,
                                   sub: item.title, date: start, endDate: nil,
                                   timeText: item.time, live: start <= now)
         }

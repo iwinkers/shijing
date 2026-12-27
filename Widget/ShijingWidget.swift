@@ -18,9 +18,9 @@ struct SportScheduleProvider: TimelineProvider {
         let now = Date()
         func day(_ offset: Int) -> Date { cal.date(byAdding: .day, value: offset, to: now) ?? now }
         let rows = [
-            SportWidgetRow(emoji: "⚽️", name: "足球", headline: "vs 韩国", sub: "世预赛",
+            SportWidgetRow(emoji: "⚽️", name: "中国男足", headline: "vs 韩国", sub: "世预赛",
                            date: day(2), endDate: nil, timeText: "19:30", live: false),
-            SportWidgetRow(emoji: "🏀", name: "篮球", headline: "vs 日本", sub: "亚预赛",
+            SportWidgetRow(emoji: "🏀", name: "中国男篮", headline: "vs 日本", sub: "亚预赛",
                            date: day(5), endDate: nil, timeText: "19:30", live: false),
             SportWidgetRow(emoji: "🏓", name: "乒乓球", headline: "WTT 冠军赛", sub: nil,
                            date: day(9), endDate: day(14), timeText: nil, live: false),
@@ -121,6 +121,14 @@ struct SportScheduleWidgetView: View {
         }
     }
 
+    /// 右上角年份：取各行最近一场日期的年份；跨年时显示区间
+    private var yearLabel: String? {
+        let cal = SportWidgetTime.calendar
+        let years = Set(entry.rows.compactMap { row in row.date.map { cal.component(.year, from: $0) } })
+        guard let lo = years.min(), let hi = years.max() else { return nil }
+        return lo == hi ? "\(lo)" : "\(lo)–\(hi)"
+    }
+
     private var header: some View {
         HStack(spacing: 5) {
             Text("市井")
@@ -130,14 +138,19 @@ struct SportScheduleWidgetView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
+            if let year = yearLabel {
+                Text(year)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
-    /// 小卡：项目 + 最近一场日期
+    /// 小卡：项目 + 最近一场日期（队伍用短名：女足 / 男篮，避免截断）
     private func smallRow(_ row: SportWidgetRow) -> some View {
         HStack(spacing: 6) {
             Text(row.emoji).font(.system(size: 14))
-            Text(row.name)
+            Text(row.name.hasPrefix("中国") ? String(row.name.dropFirst(2)) : row.name)
                 .font(.system(size: 12.5, weight: .medium))
                 .lineLimit(1)
             Spacer(minLength: 2)
@@ -155,7 +168,8 @@ struct SportScheduleWidgetView: View {
             Text(row.emoji).font(.system(size: 15))
             Text(row.name)
                 .font(.system(size: 12, weight: .semibold))
-                .frame(width: 42, alignment: .leading)
+                .lineLimit(1)
+                .frame(width: 50, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.headline)
                     .font(.system(size: 11.5, weight: .medium))
