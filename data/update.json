@@ -1,12 +1,12 @@
 {
-  "version": "1.77.14",
-  "dmg": "https://aka.doubaocdn.com/s/jiklp4np8S",
-  "size": 8556620,
-  "sha256": "7eac23471ab3d8e01cbafd70d3b1161189ecce4932e50e1c38ff32ef782e5578",
+  "version": "1.77.15",
+  "dmg": "https://aka.doubaocdn.com/s/4Wwq4QNLbm",
+  "size": 8563769,
+  "sha256": "e2e8554e7c3652d012f87f647855d87678224380dd2ae50a1d14df8a77699ac0",
   "published": "2026-12-28",
-  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.14/shijing-1.77.14.dmg",
+  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.15/shijing-1.77.15.dmg",
   "mirrors": [
-    "https://aka.doubaocdn.com/s/jiklp4np8S"
+    "https://aka.doubaocdn.com/s/4Wwq4QNLbm"
   ],
-  "notes": "体育消息标题拆分按原文缓存不再每次重绘重算；赛程日期拆分与队名挂旗结果缓存，面板构建更快"
+  "notes": "添加订阅源失败时错误就在弹窗里显示、地址保留可改；抓到网页而非订阅源时明确提示并给出实际重定向地址"
 }

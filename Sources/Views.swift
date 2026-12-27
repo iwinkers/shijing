@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.77.14"
+    static let appVersion = "1.77.15"
 }
 
 // MARK: - 根视图
@@ -1093,6 +1093,7 @@ struct RSSSheet: View {
 
     @State private var newURL = ""
     @State private var isAdding = false
+    @State private var addError: String?
     @FocusState private var urlFocused: Bool
 
     var body: some View {
@@ -1132,9 +1133,17 @@ struct RSSSheet: View {
                         .focused($urlFocused)
                         .onSubmit { addFeed() }
                         .disabled(isAdding)
+                        .onChange(of: newURL) { _, _ in addError = nil }
                     if isAdding { ProgressView().controlSize(.small) }
                     Button("添加并抓取") { addFeed() }
                         .disabled(newURL.trimmingCharacters(in: .whitespaces).isEmpty || isAdding)
+                }
+                if let addError {
+                    Text(addError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
                 Text("订阅源的内容只放在侧边栏「RSS」分组里，不会混进新闻栏目；按标题 + 发布时间去重。")
                     .font(.caption)
@@ -1176,10 +1185,17 @@ struct RSSSheet: View {
         let input = newURL
         Task {
             isAdding = true
-            await rss.add(urlString: input)
+            addError = nil
+            let err = await rss.add(urlString: input)
             isAdding = false
-            newURL = ""
-            urlFocused = true
+            if let err {
+                // 失败：错误就地显示，地址保留下来方便改
+                addError = err
+                urlFocused = true
+            } else {
+                newURL = ""
+                urlFocused = true
+            }
         }
     }
 

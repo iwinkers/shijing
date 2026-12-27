@@ -90,17 +90,21 @@ final class RSSStore: ObservableObject {
 
     // MARK: 增删改
 
-    func add(urlString: String) async {
+    /// 添加订阅源；成功返回 nil，失败返回错误文本（供弹窗就地显示）
+    @discardableResult
+    func add(urlString: String) async -> String? {
         var raw = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty else { return }
+        guard !raw.isEmpty else { return nil }
         if !raw.lowercased().hasPrefix("http") { raw = "https://" + raw }
         guard let url = URL(string: raw) else {
-            NewsStore.shared.status = "订阅地址无效"
-            return
+            let msg = "订阅地址无效"
+            NewsStore.shared.status = msg
+            return msg
         }
         guard !feeds.contains(where: { $0.url == raw }) else {
-            NewsStore.shared.status = "这个地址已经订阅过了"
-            return
+            let msg = "这个地址已经订阅过了"
+            NewsStore.shared.status = msg
+            return msg
         }
         do {
             let parsed = try await RSSFetcher.fetch(url)
@@ -112,8 +116,11 @@ final class RSSStore: ObservableObject {
             persist()
             let added = NewsStore.shared.merge(parsed.items(category: RSSStore.groupKey, sourceName: feed.title))
             NewsStore.shared.status = "已添加「\(feed.title)」，导入 \(added) 条"
+            return nil
         } catch {
-            NewsStore.shared.status = "添加失败：\(error.localizedDescription)"
+            let msg = "添加失败：\(error.localizedDescription)"
+            NewsStore.shared.status = msg
+            return error.localizedDescription
         }
     }
 
@@ -296,8 +303,20 @@ enum RSSFetcher {
         let parser = FeedParser()
         let parsed = parser.parse(data)
         guard !parsed.entries.isEmpty else {
+            // 抓回来的是网页而不是订阅源（站点没有 RSS、或地址被重定向到首页）时，
+            // 把话说清楚，别只留一句「没解析到条目」让人摸不着头脑
+            let head = String(data: data.prefix(1024), encoding: .utf8)?.lowercased() ?? ""
+            var msg: String
+            if head.contains("<!doctype html") || head.contains("<html") {
+                msg = "这个地址返回的是网页而不是 RSS/Atom 订阅源（站点可能不提供 RSS）"
+                if let finalURL = (resp as? HTTPURLResponse)?.url, finalURL != url {
+                    msg += "，实际被重定向到了 \(finalURL.absoluteString)"
+                }
+            } else {
+                msg = "内容里没解析到条目，可能不是 RSS / Atom"
+            }
             throw NSError(domain: "RSS", code: 2,
-                          userInfo: [NSLocalizedDescriptionKey: "内容里没解析到条目，可能不是 RSS / Atom"])
+                          userInfo: [NSLocalizedDescriptionKey: msg])
         }
         return parsed
     }
