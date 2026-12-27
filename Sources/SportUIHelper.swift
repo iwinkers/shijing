@@ -3,12 +3,17 @@ import AppKit
 enum UI {
     static let week = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
 
+    /// 日期拆分缓存：赛程卡构建时同一日期反复出现，避免每次都解析+取日历分量（仅主线程调用）
+    private static var splitCache: [String: (md: String, wk: String)] = [:]
+
     static func splitDate(_ s: String?) -> (md: String, wk: String) {
-        guard let s = s, let d = DateFormatter.short.date(from: s) else { return ("", "") }
+        guard let s else { return ("", "") }
+        if let hit = splitCache[s] { return hit }
+        guard let d = DateFormatter.short.date(from: s) else { return ("", "") }
         let comp = Calendar.current.dateComponents([.month, .day, .weekday], from: d)
-        let md = "\(comp.month ?? 0)/\(comp.day ?? 0)"
-        let wk = week[(comp.weekday ?? 1) - 1]
-        return (md, wk)
+        let result = (md: "\(comp.month ?? 0)/\(comp.day ?? 0)", wk: week[(comp.weekday ?? 1) - 1])
+        if splitCache.count < 1000 { splitCache[s] = result }
+        return result
     }
 
     static func dateLabel(_ s: String?) -> String {

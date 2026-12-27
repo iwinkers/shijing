@@ -2,8 +2,38 @@ import Foundation
 
 /// 体育内容按新闻模板拆分：短标题 + 摘要
 enum SportText {
-    /// 把一整段文字拆成「标题」「摘要」两段，标题尽量落在第一个冒号或第一个句号之前
+    // 拆分结果缓存：体育消息卡片（SwiftUI）每次重绘都会调 splitTitle，
+    // 字符串扫描不便宜，按原文缓存只拆一次。
+    private static let splitLock = NSLock()
+    private static var splitCache: [String: (title: String, body: String)] = [:]
+    private static var splitOrder: [String] = []
+    private static let splitLimit = 400
+
     static func splitTitle(_ raw: String) -> (title: String, body: String) {
+        splitLock.lock()
+        if let hit = splitCache[raw] {
+            splitLock.unlock()
+            return hit
+        }
+        splitLock.unlock()
+
+        let result = splitTitleUncached(raw)
+
+        splitLock.lock()
+        if splitCache[raw] == nil {
+            splitCache[raw] = result
+            splitOrder.append(raw)
+            while splitOrder.count > splitLimit {
+                let drop = splitOrder.removeFirst()
+                splitCache.removeValue(forKey: drop)
+            }
+        }
+        splitLock.unlock()
+        return result
+    }
+
+    /// 把一整段文字拆成「标题」「摘要」两段，标题尽量落在第一个冒号或第一个句号之前
+    private static func splitTitleUncached(_ raw: String) -> (title: String, body: String) {
         let s = raw.replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isEmpty { return ("", "") }

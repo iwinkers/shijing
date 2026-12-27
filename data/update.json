@@ -1,12 +1,12 @@
 {
-  "version": "1.77.13",
-  "dmg": "https://aka.doubaocdn.com/s/DFA1IXPVCS",
-  "size": 8553716,
-  "sha256": "411299d132ee1cd1734f28d4f4a81623463a5bbc7466953cc3184318e0d3405c",
+  "version": "1.77.14",
+  "dmg": "https://aka.doubaocdn.com/s/jiklp4np8S",
+  "size": 8556620,
+  "sha256": "7eac23471ab3d8e01cbafd70d3b1161189ecce4932e50e1c38ff32ef782e5578",
   "published": "2026-12-28",
-  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.13/shijing-1.77.13.dmg",
+  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.14/shijing-1.77.14.dmg",
   "mirrors": [
-    "https://aka.doubaocdn.com/s/DFA1IXPVCS"
+    "https://aka.doubaocdn.com/s/jiklp4np8S"
   ],
-  "notes": "iCloud同步读盘解码与写盘离主线程，消除每两分钟一次的卡顿；应用内更新挂载拷贝离主线程；RSS日期格式化器与正则静态复用；排序比较器栏目索引化"
+  "notes": "体育消息标题拆分按原文缓存不再每次重绘重算；赛程日期拆分与队名挂旗结果缓存，面板构建更快"
 }

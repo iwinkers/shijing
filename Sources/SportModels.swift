@@ -181,6 +181,8 @@ final class DataStore {
     ]
     private var isRefreshingRemote = false
     private var lastRemoteAttempt: Date = .distantPast
+    /// 队名带国旗的结果缓存：队名高度重复，后缀剥离循环不必每次重跑（仅主线程调用）
+    private var flaggedCache: [String: String] = [:]
 
     private init() { load() }
 
@@ -367,15 +369,20 @@ final class DataStore {
     /// 队名带国旗：复合对手（南非/委内瑞拉）逐段挂旗
     func flagged(_ name: String?) -> String {
         guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return name ?? "" }
+        if let hit = flaggedCache[name] { return hit }
+        let result: String
         if name.contains("/") {
-            return name.split(separator: "/", omittingEmptySubsequences: false)
+            result = name.split(separator: "/", omittingEmptySubsequences: false)
                 .map { part -> String in
                     let s = String(part)
                     return flagForOne(s) + s
                 }
                 .joined(separator: "/")
+        } else {
+            result = flagForOne(name) + name
         }
-        return flagForOne(name) + name
+        if flaggedCache.count < 500 { flaggedCache[name] = result }
+        return result
     }
 
     /// 保留截止日：上个月 1 日 0 点。早于它的体育消息不再显示（12 月删 10 月，1 月删 11 月）
