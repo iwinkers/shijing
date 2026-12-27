@@ -263,6 +263,9 @@ enum UpdateChecker {
                 guard picked == nil, let json, compare(json.version, version) == 0,
                       let dmgURL = URL(string: json.dmg), dmgURL.scheme == "https" else { continue }
                 picked = UpdateManifest(dmgURL: dmgURL, size: json.size, sha256: json.sha256)
+                // 拿到就不再等其余源（raw 在国内常卡到超时，会把准备阶段拖十几秒）
+                group.cancelAll()
+                break
             }
             return picked
         }
