@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.77.5"
+    static let appVersion = "1.77.6"
 }
 
 // MARK: - 根视图
@@ -112,19 +112,37 @@ struct RootView: View {
             .navigationSplitViewColumnWidth(232)
     }
 
+    /// 栏目主界面左上角的栏目名大标题：与下方内容列左缘对齐。
+    /// 新闻 / RSS / 体育最新消息是 840pt 居中内容列；其余体育面板通栏、左缘 28pt 内缩。
+    private var pageHeader: some View {
+        let isSportPanel = selectedSport != nil && selectedSport != "news"
+        return Text(listTitle)
+            .font(.system(size: 28, weight: .bold))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: isSportPanel ? .infinity : 840, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: isSportPanel ? .leading : .center)
+            .padding(.horizontal, isSportPanel ? 28 : 26)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
+    }
+
     /// 新闻与体育共用同一个 NavigationSplitView：只切右栏内容，侧栏实例不换。
     /// （旧写法按 news/sport 建两套分栏视图，切栏目时侧栏被整棵重建，滚动位置跟着跳回顶部。）
     private var mainSplit: some View {
         NavigationSplitView {
             sidebar
         } detail: {
-            Group {
-                if selectedSport == "news" {
-                    SportNewsPage()
-                } else if let key = selectedSport {
-                    SportPanelRepresentable(key: key)
-                } else {
-                    NewsStreamView(items: visibleItems, title: listTitle, showCategory: isSearching)
+            VStack(alignment: .leading, spacing: 0) {
+                pageHeader
+                Group {
+                    if selectedSport == "news" {
+                        SportNewsPage()
+                    } else if let key = selectedSport {
+                        SportPanelRepresentable(key: key)
+                    } else {
+                        NewsStreamView(items: visibleItems, title: listTitle, showCategory: isSearching)
+                    }
                 }
             }
             .opacity(contentFade)
