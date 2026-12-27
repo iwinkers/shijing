@@ -475,6 +475,9 @@ final class RankGridCardView: NSView {
     private let card = NSView()
     private var hovered = false { didSet { applyLook() } }
     private static let cardRadius: CGFloat = 14
+    /// 说明文字标签：折行宽度要按卡片实际内容宽动态设置，不能沿用 UI.label 写死的 600pt
+    private var noteLabel: NSTextField?
+    private var lastNoteWidth: CGFloat = 0
 
     private func applyLook() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -531,11 +534,17 @@ final class RankGridCardView: NSView {
         numRow.addArrangedSubview(UI.label(text: "位", font: .systemFont(ofSize: 12), color: .secondaryLabelColor))
         stack.addArrangedSubview(numRow)
 
-        let note = SportText.clip(rank.note ?? "", 90)
+        // 说明完整显示：不裁剪字数、不限行数，按卡片实际宽度折行（卡片随之长高）
+        let note = (rank.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !note.isEmpty {
-            let l = UI.label(text: note, font: .systemFont(ofSize: 12), color: .secondaryLabelColor, lines: 3)
+            let l = UI.label(text: note, font: .systemFont(ofSize: 12), color: .secondaryLabelColor, lines: 0)
+            l.maximumNumberOfLines = 0
+            l.cell?.truncatesLastVisibleLine = false
+            l.cell?.wraps = true
+            l.cell?.isScrollable = false
             stack.addArrangedSubview(l)
             l.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            noteLabel = l
         }
 
         let sport: String? = rank.sport == "football" ? "足球" : (rank.sport == "basketball" ? "篮球" : nil)
@@ -555,6 +564,17 @@ final class RankGridCardView: NSView {
 
     override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) { hovered = false }
+
+    override func layout() {
+        super.layout()
+        // 说明按卡片实际内容宽（左右各 14pt 内边距）折行；宽度变了才重设，避免布局循环
+        let w = bounds.width - 28
+        if let l = noteLabel, w > 1, abs(w - lastNoteWidth) > 0.5 {
+            lastNoteWidth = w
+            l.preferredMaxLayoutWidth = w
+            l.invalidateIntrinsicContentSize()
+        }
+    }
 }
 
 /// 世界排名宫格：两列等宽卡片，行内等高，卡与卡之间 14pt 呼吸间距
@@ -601,9 +621,15 @@ final class RankGrid: NSView {
                 c.widthAnchor.constraint(equalTo: rs.widthAnchor, multiplier: perColumn,
                                          constant: -gapShare).isActive = true
             }
-            // 行内等高：摘要长短不一时卡片不会一高一低
+            // 行内等高＝最高卡的固有高度：各卡竖向抗压设为必需，等高约束降一档，
+            // 让说明最长的卡把整行撑高、其余卡跟随（旧写法绑死首卡，长说明会被压扁截断）
+            for c in cards {
+                c.setContentCompressionResistancePriority(.required, for: .vertical)
+            }
             for c in cards.dropFirst() {
-                c.heightAnchor.constraint(equalTo: cards[0].heightAnchor).isActive = true
+                let eq = c.heightAnchor.constraint(equalTo: cards[0].heightAnchor)
+                eq.priority = .defaultHigh
+                eq.isActive = true
             }
         }
         // 末行不满时补透明占位，保持每格同宽
