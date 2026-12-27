@@ -566,7 +566,8 @@ final class RankPanel: NSView {
         root.addArrangedSubview(SportList.sectionHeader("世界排名"))
         let rows = DataStore.shared.ranks
         if !rows.isEmpty {
-            let grid = RankGrid(ranks: rows)
+            // 中国队四条排名（男足/女足/男篮/女篮）铺成一行四张
+            let grid = RankGrid(ranks: rows, columns: 4)
             root.addArrangedSubview(grid)
             grid.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         }
