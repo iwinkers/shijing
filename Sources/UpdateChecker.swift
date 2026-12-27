@@ -227,10 +227,14 @@ enum UpdateChecker {
 
     /// 读 data/update.json（三源并行），只有版本号与本轮目标一致才认，避免 CDN 缓存旧清单把下载带偏
     private static func fetchUpdateManifest(for version: String) async -> UpdateManifest? {
+        // 四个源并行：raw 在国内时好时坏，jsDelivr 走 tag 版本（不带分支缓存，发布即生效），
+        // 再用 ghproxy 兜一次；只要有一源拿到本轮版本的清单就能走直链下载
+        let rawMain = "https://raw.githubusercontent.com/iwinkers/shijing/main/data/update.json"
         let sources = [
-            "https://raw.githubusercontent.com/iwinkers/shijing/main/data/update.json",
-            "https://cdn.jsdelivr.net/gh/iwinkers/shijing@main/data/update.json",
-            "https://ghproxy.net/https://raw.githubusercontent.com/iwinkers/shijing/main/data/update.json"
+            "https://cdn.jsdelivr.net/gh/iwinkers/shijing@v\(version)/data/update.json",
+            rawMain,
+            "https://gh-proxy.com/" + rawMain,
+            "https://cdn.jsdelivr.net/gh/iwinkers/shijing@main/data/update.json"
         ]
         struct ManifestJSON: Decodable {
             let version: String
