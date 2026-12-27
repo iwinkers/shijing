@@ -103,6 +103,7 @@ struct SportScheduleWidgetView: View {
     /// 预览/离屏渲染时显式传尺寸；真实小组件走环境变量
     var familyOverride: WidgetFamily?
     @Environment(\.widgetFamily) private var envFamily
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     private var family: WidgetFamily { familyOverride ?? envFamily }
 
@@ -117,6 +118,8 @@ struct SportScheduleWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity,
                alignment: family == .systemSmall ? .leading : .topLeading)
         .containerBackground(for: .widget) {
+            // 默认外观下系统按不透明渲染，用实底保证可读；
+            // 桌面选「透明/着色」外观时系统走 accented 模式，自动移除本背景换成原生 Liquid Glass。
             Color(.windowBackgroundColor)
         }
     }
@@ -134,6 +137,7 @@ struct SportScheduleWidgetView: View {
             Text("市井")
                 .font(.system(size: 11, weight: .heavy))
                 .foregroundStyle(widgetAccent)
+                .widgetAccentable()
             Text("最近赛程")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
@@ -166,10 +170,12 @@ struct SportScheduleWidgetView: View {
                     Text("进行中")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(widgetAccent)
+                        .widgetAccentable()
                 } else if let badge = badgeLabel(row, now: entry.date) {
                     Text(badge)
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(widgetAccent)
+                        .widgetAccentable()
                 }
             }
             .padding(.leading, 17)
@@ -188,7 +194,7 @@ struct SportScheduleWidgetView: View {
                 if let sub = row.sub, !sub.isEmpty, row.date != nil {
                     Text(sub)
                         .font(.system(size: 9.5))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(renderingMode == .accented ? Color.primary.opacity(0.8) : Color.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -210,10 +216,12 @@ struct SportScheduleWidgetView: View {
                     Text("正在进行")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(widgetAccent)
+                        .widgetAccentable()
                 } else if let badge = badgeLabel(row, now: entry.date) {
                     Text(badge)
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(widgetAccent)
+                        .widgetAccentable()
                 }
             }
             .lineLimit(1)
