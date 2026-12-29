@@ -4,6 +4,42 @@ private func safe(_ a: [String?], _ i: Int) -> String? {
     i >= 0 && i < a.count ? a[i] : nil
 }
 
+/// 详情滚动区的文档容器：翻转坐标系，内容从顶部开始排布，
+/// 避免非翻转视图 + 约束挂到 scrollView 上时内容被推到底部、顶部留出大片空白。
+private final class DetailDocView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+/// 多行正文标签：布局宽度变化时同步 preferredMaxLayoutWidth，
+/// 让 Auto Layout 按真实列宽计算行数与高度（中文可在任意字间断行）。
+private final class WrapLabel: NSTextField {
+    init(text: String?, font: NSFont = .systemFont(ofSize: 13),
+         color: NSColor = .labelColor, alignment: NSTextAlignment = .left) {
+        super.init(frame: .zero)
+        stringValue = text ?? ""
+        self.font = font
+        textColor = color
+        self.alignment = alignment
+        isBezeled = false
+        drawsBackground = false
+        isEditable = false
+        lineBreakMode = .byWordWrapping
+        maximumNumberOfLines = 0
+        preferredMaxLayoutWidth = 560
+        translatesAutoresizingMaskIntoConstraints = false
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let w = bounds.width
+        if w > 1, abs(preferredMaxLayoutWidth - w) > 0.5 {
+            preferredMaxLayoutWidth = w
+            invalidateIntrinsicContentSize()
+        }
+    }
+}
+
 /// 详情弹层：比赛 / 乒乓球赛事
 final class DetailSheetController: NSWindowController {
     private let match: Match?
@@ -39,24 +75,58 @@ final class DetailSheetController: NSWindowController {
 
     private func build() {
         guard let root = window?.contentView else { return }
+
+        // 全局 WindowStyle 会把 titled 窗口设成透明底（交给主窗口玻璃层），
+        // 详情窗是独立 NSWindow，必须自己垫一层不透明底色，否则会直接透出后面的列表。
+        let bg = SolidFillView()
+        bg.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(bg)
+        NSLayoutConstraint.activate([
+            bg.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            bg.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            bg.topAnchor.constraint(equalTo: root.topAnchor),
+            bg.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+
         scroll = NSScrollView()
         scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
         scroll.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(scroll)
+
+        // 文档视图挂在 clipView 上：顶部/宽度跟随可视区，高度由内部 stack 撑开，
+        // 内容超高时正常滚动；底部留 24pt，日历按钮不会贴着窗口边缘被裁。
+        let clip = scroll.contentView
+        let doc = DetailDocView()
+        doc.translatesAutoresizingMaskIntoConstraints = false
+        scroll.documentView = doc
+
         stack = NSStackView()
         stack.orientation = .vertical
         stack.spacing = 16
         stack.alignment = .leading
         stack.translatesAutoresizingMaskIntoConstraints = false
-        scroll.documentView = stack
+        doc.addSubview(stack)
+
+        let colWidth = stack.widthAnchor.constraint(equalTo: doc.widthAnchor, constant: -56)
+        colWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: root.topAnchor),
             scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: scroll.leadingAnchor, constant: 28),
-            stack.topAnchor.constraint(equalTo: scroll.topAnchor, constant: 20),
-            stack.widthAnchor.constraint(equalToConstant: 664),
+
+            doc.topAnchor.constraint(equalTo: clip.topAnchor),
+            doc.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            doc.widthAnchor.constraint(equalTo: clip.widthAnchor),
+
+            stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 22),
+            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -24),
+            stack.centerXAnchor.constraint(equalTo: doc.centerXAnchor),
+            colWidth,
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 664),
         ])
 
         if let match { renderMatch(match) }
@@ -64,8 +134,36 @@ final class DetailSheetController: NSWindowController {
     }
 
     private func addSection(_ title: String) {
-        let h = UI.label(text: title, font: .systemFont(ofSize: 14, weight: .semibold), color: .labelColor)
+        let h = UI.label(text: title, font: .systemFont(ofSize: 14, weight: .bold), color: .labelColor)
         stack.addArrangedSubview(h)
+    }
+
+    /// 一整块说明文字（赛事备注 / 乒乓备注）：卡片容器 + 标题 + 完整正文，不限行数。
+    @discardableResult
+    private func addNoteCard(_ title: String, _ text: String) -> NSView {
+        let card = CardView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        let col = NSStackView()
+        col.orientation = .vertical
+        col.alignment = .leading
+        col.spacing = 8
+        col.translatesAutoresizingMaskIntoConstraints = false
+        col.addArrangedSubview(UI.label(text: title,
+                                       font: .systemFont(ofSize: 13, weight: .semibold),
+                                       color: .secondaryLabelColor))
+        let body = WrapLabel(text: text, font: .systemFont(ofSize: 13), color: .labelColor)
+        col.addArrangedSubview(body)
+        card.addSubview(col)
+        NSLayoutConstraint.activate([
+            col.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
+            col.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            col.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
+            col.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14),
+            body.widthAnchor.constraint(equalTo: col.widthAnchor),
+        ])
+        stack.addArrangedSubview(card)
+        card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        return card
     }
 
     // MARK: - 比赛详情
@@ -101,17 +199,27 @@ final class DetailSheetController: NSWindowController {
         stack.addArrangedSubview(card)
         card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-        // 元信息
+        // 元信息（只放短字段；长备注单独成卡，避免键列被挤压、正文被截断）
         var meta: [(String, String)] = [("赛事", m.title ?? "")]
         if let t = m.time { meta.append(("开球时间", t)) }
         if let v = m.venue { meta.append(("比赛场地", v)) }
-        if let n = m.note { meta.append(("赛事备注", n)) }
         if let q = m.detail?.quarters { meta.append(("节次比分", q)) }
         if let a = m.detail?.attendance { meta.append(("现场观众", a)) }
         if let f = m.detail?.formation { meta.append(("阵型", "\(f.cn ?? "") · \(f.op ?? "")")) }
         let mg = metaGrid(meta)
         stack.addArrangedSubview(mg)
         mg.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        // 赛事备注完整展示；若与下方「比赛要点」内容重复则不重复铺
+        let bulletNotes = (m.detail?.notes ?? []).filter {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        if let n = m.note?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
+            let joined = bulletNotes.joined(separator: " ")
+            let duplicated = !bulletNotes.isEmpty &&
+                (joined.contains(n) || n.contains(joined))
+            if !duplicated { addNoteCard("赛事备注", n) }
+        }
 
         if let stats = m.detail?.stats, !stats.isEmpty {
             addSection("技术统计")
@@ -186,17 +294,22 @@ final class DetailSheetController: NSWindowController {
             b2.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
 
-        if let notes = m.detail?.notes, !notes.isEmpty {
+        if !bulletNotes.isEmpty {
             addSection("比赛要点")
-            notes.forEach { stack.addArrangedSubview(UI.label(text: "· " + $0)) }
-        } else if let n = m.note {
-            addSection("已知信息")
-            stack.addArrangedSubview(UI.label(text: "· " + n))
+            bulletNotes.forEach { note in
+                let l = WrapLabel(text: "· " + note, font: .systemFont(ofSize: 13))
+                stack.addArrangedSubview(l)
+                l.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
         }
 
         if canAddCal(m) {
             let btn = NSButton(title: "添加到系统日历", target: self, action: #selector(addToCalendar))
             btn.bezelStyle = .rounded
+            btn.controlSize = .regular
+            if let previous = stack.arrangedSubviews.last {
+                stack.setCustomSpacing(22, after: previous)
+            }
             stack.addArrangedSubview(btn)
         }
     }
@@ -204,25 +317,45 @@ final class DetailSheetController: NSWindowController {
     private func sideView(team: String, sub: String, align: NSTextAlignment = .left) -> NSStackView {
         let v = NSStackView()
         v.orientation = .vertical
-        v.alignment = .leading
+        // 右侧客队整列右对齐，避免文字仍贴左
+        v.alignment = align == .right ? .trailing : .leading
         v.translatesAutoresizingMaskIntoConstraints = false
-        v.addArrangedSubview(UI.label(text: team, font: .systemFont(ofSize: 14, weight: .semibold), alignment: align))
-        v.addArrangedSubview(UI.label(text: sub, font: .systemFont(ofSize: 11), color: .secondaryLabelColor, alignment: align, lines: 2))
+        let teamLbl = WrapLabel(text: team, font: .systemFont(ofSize: 15, weight: .semibold), alignment: align)
+        let subLbl = WrapLabel(text: sub, font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, alignment: align)
+        v.addArrangedSubview(teamLbl)
+        v.addArrangedSubview(subLbl)
         return v
     }
 
     private func metaGrid(_ items: [(String, String)]) -> NSView {
         let grid = NSStackView()
         grid.orientation = .vertical
-        grid.spacing = 8
+        grid.spacing = 10
         grid.alignment = .leading
-        items.forEach { k, v in
+        for (k, v) in items {
             let row = NSStackView()
-            row.spacing = 12
+            row.orientation = .horizontal
+            row.spacing = 14
+            row.alignment = .top
             row.translatesAutoresizingMaskIntoConstraints = false
-            row.addArrangedSubview(UI.label(text: k, font: .systemFont(ofSize: 12, weight: .semibold), color: .secondaryLabelColor))
-            row.addArrangedSubview(UI.label(text: v, lines: 3))
+
+            let key = UI.label(text: k, font: .systemFont(ofSize: 12.5, weight: .semibold),
+                               color: .secondaryLabelColor)
+            key.translatesAutoresizingMaskIntoConstraints = false
+            // 固定键列宽度并禁止被压缩，长中文值不会把「比赛场地」挤成单字竖排
+            key.widthAnchor.constraint(equalToConstant: 64).isActive = true
+            key.setContentHuggingPriority(.required, for: .horizontal)
+            key.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+            let value = WrapLabel(text: v, font: .systemFont(ofSize: 13), color: .labelColor)
+            value.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            value.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+            row.addArrangedSubview(key)
+            row.addArrangedSubview(value)
+            value.widthAnchor.constraint(lessThanOrEqualTo: row.widthAnchor, constant: -78).isActive = true
             grid.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: grid.widthAnchor).isActive = true
         }
         let card = CardView()
         card.translatesAutoresizingMaskIntoConstraints = false
@@ -231,8 +364,8 @@ final class DetailSheetController: NSWindowController {
         NSLayoutConstraint.activate([
             grid.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
             grid.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
-            grid.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
-            grid.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14),
+            grid.topAnchor.constraint(equalTo: card.topAnchor, constant: 15),
+            grid.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -15),
         ])
         return card
     }
@@ -375,9 +508,8 @@ final class DetailSheetController: NSWindowController {
                 stack.addArrangedSubview(UI.label(text: "\(UI.dateLabel(f.date)) \(f.label ?? "")" + (f.time.map { " · \($0)" } ?? ""), lines: 2))
             }
         }
-        if let n = e.note {
-            addSection("备注")
-            stack.addArrangedSubview(UI.label(text: n, lines: 0))
+        if let n = e.note?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
+            addNoteCard("备注", n)
         }
     }
 

@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.77.15"
+    static let appVersion = "1.77.26"
 }
 
 // MARK: - 根视图
@@ -62,6 +62,10 @@ struct RootView: View {
     /// 栏目切换的「新页提亮」：换页一步到位，新内容从 0.72 亮度淡回 1，
     /// 不做先淡出再淡入（中间会透出窗口底色，看着像闪一下）。与四季定稿口径一致。
     @State private var contentFade: Double = 1
+    /// 乒乓标题行分组胶囊的选中下标（与 PpPanel 通过通知共享）
+    @State private var ppChipIndex: Int = SportPpFilter.index
+    /// 「最新消息」标题行分类胶囊下标（与 SportNewsPage 通过 @AppStorage 共享）
+    @AppStorage(SportNewsFilter.storageKey) private var newsChipIndex: Int = 0
     @State private var showSyncSheet = false
     @State private var showRSSSheet = false
     @State private var showImporter = false
@@ -120,18 +124,41 @@ struct RootView: View {
     }
 
     /// 栏目主界面左上角的栏目名大标题：与下方内容列左缘对齐。
-    /// 新闻 / RSS / 体育最新消息是 840pt 居中内容列；其余体育面板通栏、左缘 28pt 内缩。
+    /// 新闻 / RSS / 体育所有栏目统一为 840pt 居中内容列，窄屏时外层保留 26pt 边距。
     private var pageHeader: some View {
-        let isSportPanel = selectedSport != nil && selectedSport != "news"
-        return Text(listTitle)
+        Text(listTitle)
             .font(.system(size: 28, weight: .bold))
             .lineLimit(1)
             .truncationMode(.tail)
-            .frame(maxWidth: isSportPanel ? .infinity : 840, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: isSportPanel ? .leading : .center)
-            .padding(.horizontal, isSportPanel ? 28 : 26)
+            .frame(maxWidth: 840, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.horizontal, 26)
             .padding(.top, 8)
             .padding(.bottom, 2)
+            // 体育栏目的顶部分组胶囊与左上角大标题同一行：水平仍居中在 840 内容列。
+            // 用 overlay 而不是 HStack/ZStack 占高，标题行高度不变，
+            // 下方内容（新闻卡片 / 「即将开始」分区头）才能和其它面板保持同一顶部高度。
+            .overlay(alignment: .center) {
+                if selectedSport == "pp" {
+                    GlassTabsBar(titles: SportPpFilter.groups.map(\.name),
+                                 selected: ppChipIndex) { i in
+                        ppChipIndex = i
+                        SportPpFilter.index = i
+                    }
+                    .frame(maxWidth: 840)
+                    .offset(y: 3)
+                } else if selectedSport == "news" {
+                    GlassTabsBar(titles: SportNewsPage.cats,
+                                 selected: newsChipIndex) { i in
+                        newsChipIndex = i
+                    }
+                    .frame(maxWidth: 840)
+                    .offset(y: 3)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .sportPpGroupChanged)) { note in
+                if let i = note.object as? Int { ppChipIndex = i }
+            }
     }
 
     /// 新闻与体育共用同一个 NavigationSplitView：只切右栏内容，侧栏实例不换。
@@ -194,6 +221,8 @@ struct RootView: View {
         }
         .onAppear {
             if selectedItemID == nil { selectedItemID = visibleItems.first?.id }
+            // 首次启用体育未读角标：把内置历史体育消息垫成已读，避免一上来上百条
+            store.seedSportReadBaselineIfNeeded(DataStore.shared.news)
         }
         .onChange(of: selectedCategory) { _, newValue in
             selectedItemID = visibleItems.first?.id
@@ -233,6 +262,13 @@ struct SidebarView: View {
 
     private var counts: [String: Int] { store.unreadCounts }
 
+    /// 体育远端数据刷新后跳一下，驱动「最新消息」未读数按新数据重算
+    @State private var sportDataTick = 0
+    private var sportNewsUnread: Int {
+        _ = sportDataTick
+        return store.sportUnreadCount(DataStore.shared.news)
+    }
+
     var body: some View {
         ZStack {
             // 与应用搭一致：自己接管侧栏底色——behindWindow 毛玻璃 + 一层可调不透明度的窗口底色。
@@ -259,6 +295,9 @@ struct SidebarView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .focusSidebarSearch)) { _ in
             searchFocused = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .sportDataUpdated)) { _ in
+            sportDataTick &+= 1
         }
         .onAppear {
             // 启动时把键盘焦点直接给搜索框，版本号等纯展示控件不再被系统画焦点框
@@ -287,11 +326,20 @@ struct SidebarView: View {
 
             Section {
                 ForEach(SportNav.items, id: \.key) { item in
-                    SidebarRow(symbol: item.symbol, title: item.title,
-                               count: 0,
+                    let row = SidebarRow(symbol: item.symbol, title: item.title,
+                               count: item.key == "news" ? sportNewsUnread : 0,
                                isHighlighted: selection == "sport:\(item.key)",
                                isWindowKey: controlActiveState == .key)
                         .tag("sport:\(item.key)")
+                    if item.key == "news" {
+                        row.contextMenu {
+                            Button("全部标为已读") {
+                                store.markAllSportRead(DataStore.shared.news)
+                            }
+                        }
+                    } else {
+                        row
+                    }
                 }
             } header: {
                 Text("体育").font(.system(size: 11.5))

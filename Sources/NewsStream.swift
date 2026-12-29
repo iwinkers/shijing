@@ -6,8 +6,10 @@ import AppKit
 struct NewsStreamView: View {
     let items: [NewsItem]
     let title: String
+    /// 是否处于搜索结果态：搜索只是检索旧内容，卡片曝光不自动标已读
     let showCategory: Bool
 
+    @EnvironmentObject private var store: NewsStore
     @State private var expanded: Set<String> = []
 
     var body: some View {
@@ -33,6 +35,11 @@ struct NewsStreamView: View {
                             } else {
                                 expanded.insert(item.id)
                             }
+                        }
+                        // 正常浏览时卡片滚入视口即记已读（卡片流没有旧版的「选中」动作，
+                        // 只靠 selectedItemID 会漏掉大量条目，导致角标残留）；搜索结果不自动标。
+                        .onAppear {
+                            if !showCategory { store.markRead(item.stableKey) }
                         }
                     }
                 }

@@ -6,15 +6,39 @@ private extension News {
     var streamKey: String { (date ?? "") + "|" + (title ?? "") + "|" + (url ?? "") }
 }
 
+/// 体育「最新消息」的已读键：复用新闻 read.json（含 iCloud 同步），
+/// 统一加 `sport-news|` 命名空间前缀，避免与新闻栏目的 stableKey 撞键。
+enum SportRead {
+    static let prefix = "sport-news|"
+
+    static func key(date: String?, title: String?, url: String?) -> String {
+        if let u = url?.trimmingCharacters(in: .whitespacesAndNewlines), !u.isEmpty {
+            return prefix + "url|" + u
+        }
+        return prefix + "\(date ?? "")|\(title ?? "")"
+    }
+
+    static func key(_ n: News) -> String {
+        key(date: n.date, title: n.title, url: n.url)
+    }
+}
+
+/// 体育「最新消息」顶部分类筛选：标题行胶囊与卡片流共享的持久化键
+enum SportNewsFilter {
+    static let storageKey = "sport.news.filterIndex"
+}
+
 /// 体育「最新消息」：直接复用新闻「今日要闻」的卡片流样式——
 /// 日期胶囊 → 标题 → 摘要 → 配图 →「查看来源」，卡片同样是白底 14 圆角 + 主题色细描边。
 /// 顶部保留原有的分段胶囊筛选条（用 AppKit 那条，外观与其它体育栏目一致）。
 struct SportNewsPage: View {
+    @EnvironmentObject private var store: NewsStore
     /// 体育数据换新后 ticking 一下，让列表按新数据重算
     @State private var tick = 0
-    @State private var filterIndex = 0
+    /// 分类胶囊已提到主界面标题行，选中下标用 @AppStorage 与标题行共享并持久化
+    @AppStorage(SportNewsFilter.storageKey) private var filterIndex = 0
 
-    private static let cats = ["全部", "男足", "男篮", "女足", "女篮", "U系列", "乒乓球", "海外球员"]
+    static let cats = ["全部", "男足", "男篮", "女足", "女篮", "U系列", "乒乓球", "海外球员"]
 
     private var filter: String { Self.cats[min(filterIndex, Self.cats.count - 1)] }
 
@@ -27,40 +51,33 @@ struct SportNewsPage: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            GlassTabsBar(titles: Self.cats, selected: filterIndex) { index in
-                filterIndex = index
-            }
-            // 和下面卡片流同一个内容列，并在这列里居中（不贴左）
-            .frame(maxWidth: 840, alignment: .center)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.horizontal, 26)
-            .padding(.top, 14)
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
-                    if items.isEmpty {
-                        ContentUnavailableView {
-                            Label("暂无最新消息", systemImage: "newspaper")
-                        } description: {
-                            Text("这个分类暂时没有匹配的体育消息。")
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 70)
-                    } else {
-                        ForEach(items, id: \.streamKey) { news in
-                            SportNewsCard(news: news)
-                        }
+        // 分类胶囊在主界面标题行（与「最新消息」大标题同一行），这里只保留卡片流；
+        // 顶部 20pt 与足篮/U/乒乓面板的 PanelContainer 顶距一致。
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 20) {
+                if items.isEmpty {
+                    ContentUnavailableView {
+                        Label("暂无最新消息", systemImage: "newspaper")
+                    } description: {
+                        Text("这个分类暂时没有匹配的体育消息。")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 70)
+                } else {
+                    ForEach(items, id: \.streamKey) { news in
+                        SportNewsCard(news: news)
+                            // 卡片滚入视口即记为已读，侧边栏「最新消息」角标随之下降
+                            .onAppear { store.markSportRead(news) }
                     }
                 }
-                .frame(maxWidth: 840, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.horizontal, 26)
-                .padding(.top, 16)
-                .padding(.bottom, 48)
             }
-            .scrollContentBackground(.hidden)
+            .frame(maxWidth: 840, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.horizontal, 26)
+            .padding(.top, 20)
+            .padding(.bottom, 48)
         }
+        .scrollContentBackground(.hidden)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .onReceive(NotificationCenter.default.publisher(for: .sportDataUpdated)) { _ in tick += 1 }
     }

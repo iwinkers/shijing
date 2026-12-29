@@ -617,6 +617,45 @@ final class NewsStore: ObservableObject {
         markAllRead(ids: items.filter { $0.category == RSSStore.groupKey && $0.sourceName == source }.map(\.stableKey))
     }
 
+    // MARK: 体育「最新消息」
+
+    /// 体育消息是否已读（键带 sport-news| 前缀，与新闻共用 read.json）
+    func isSportRead(_ news: News) -> Bool {
+        readIDs.contains(SportRead.key(news))
+    }
+
+    func markSportRead(_ news: News) {
+        markRead(SportRead.key(news))
+    }
+
+    /// 体育「最新消息」当前未读数（只统计传入的当前体育数据，已裁剪掉的旧消息不计）
+    func sportUnreadCount(_ news: [News]) -> Int {
+        var n = 0
+        for item in news where !readIDs.contains(SportRead.key(item)) { n += 1 }
+        return n
+    }
+
+    /// 体育「最新消息」全部标为已读（侧边栏右键入口）
+    func markAllSportRead(_ news: [News]) {
+        guard !news.isEmpty else { return }
+        let now = Date().timeIntervalSince1970
+        for item in news { readStamps[SportRead.key(item)] = now }
+        recomputeReadIDs()
+        saveRead()
+    }
+
+    /// 首次启用体育未读角标时，把当前（打包内置的）历史消息一次性标为已读，
+    /// 避免全新计数把上百条历史全算未读；此后远端新到的消息没有已读键，正常计未读。
+    func seedSportReadBaselineIfNeeded(_ news: [News]) {
+        let flag = "sportReadBaselineSeeded.v1"
+        guard !UserDefaults.standard.bool(forKey: flag) else { return }
+        let now = Date().timeIntervalSince1970
+        for item in news { readStamps[SportRead.key(item)] = now }
+        recomputeReadIDs()
+        saveRead()
+        UserDefaults.standard.set(true, forKey: flag)
+    }
+
     private func markAllRead(ids: [String]) {
         guard !ids.isEmpty else { return }
         let now = Date().timeIntervalSince1970

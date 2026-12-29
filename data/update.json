@@ -1,12 +1,12 @@
 {
-  "version": "1.77.15",
-  "dmg": "https://aka.doubaocdn.com/s/4Wwq4QNLbm",
-  "size": 8563769,
-  "sha256": "e2e8554e7c3652d012f87f647855d87678224380dd2ae50a1d14df8a77699ac0",
-  "published": "2026-12-28",
-  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.15/shijing-1.77.15.dmg",
+  "version": "1.77.26",
+  "dmg": "https://aka.doubaocdn.com/s/i4S2lPOLTl",
+  "size": 8580885,
+  "sha256": "0609fe83180a9abc970592f10156988ac70edc37a3bd452992b8344a84cf34ab",
+  "published": "2026-12-29",
+  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.26/shijing-1.77.26.dmg",
   "mirrors": [
-    "https://aka.doubaocdn.com/s/4Wwq4QNLbm"
+    "https://aka.doubaocdn.com/s/i4S2lPOLTl"
   ],
-  "notes": "添加订阅源失败时错误就在弹窗里显示、地址保留可改；抓到网页而非订阅源时明确提示并给出实际重定向地址"
+  "notes": "体育各栏目统一840列宽与左上角大标题；最新消息和乒乓分组胶囊移至标题行居中，各赛程分区头高度对齐；赛程卡文字用满列宽不再提前截断，移除卡片冗长战报（详情可看全文）；修复体育消息已读角标；重做赛程详情页排版（顶部空白、键名被压、内容重复、按钮贴边与窗口透明）"
 }

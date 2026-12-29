@@ -57,6 +57,11 @@ final class ScheduleCardView: NSView {
     /// 多行标签：折行宽度按真实显示宽动态设置，不沿用 UI.label 写死的 600pt（否则行高估偏、文字被裁）
     private var wrapLabels: [NSTextField] = []
     private weak var mainStack: NSStackView?
+    private weak var rightStack: NSStackView?
+    /// 中间文字列的显式宽度：手动列表按固定宽排布，直接按卡片宽减去左右固定列算出，
+    /// 不依赖 NSStackView 的拉伸（多行标签 + 宽度相等约束下堆栈常只给固有窄宽）。
+    private var textWidthConstraint: NSLayoutConstraint?
+    private let dateColumnWidth: CGFloat = 54
 
     private static let cardRadius: CGFloat = 14
 
@@ -140,9 +145,9 @@ final class ScheduleCardView: NSView {
             ? ""
             : "\(DataStore.shared.flagged(match.team))  vs  \(DataStore.shared.flagged(match.opp))"
         let titleLabel = UI.label(text: side.isEmpty ? (match.opp ?? "") : side,
-                                  font: .systemFont(ofSize: 15, weight: .semibold), lines: 2)
-        let venueLabel = UI.label(text: match.venue, font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, lines: 2)
-        let noteLabel = UI.label(text: SportText.clip(match.note ?? "", 90), font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor, lines: 2)
+                                  font: .systemFont(ofSize: 15, weight: .semibold), lines: 0)
+        let venueLabel = UI.label(text: match.venue, font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, lines: 0)
+        // 卡片上不再铺长备注/战报：信息过长且会让卡片高度失控，完整内容点开详情查看
 
         let main = NSStackView()
         main.orientation = .vertical
@@ -151,7 +156,6 @@ final class ScheduleCardView: NSView {
         main.addArrangedSubview(tagRow)
         main.addArrangedSubview(titleLabel)
         if !(match.venue ?? "").isEmpty { main.addArrangedSubview(venueLabel) }
-        if !(match.note ?? "").isEmpty { main.addArrangedSubview(noteLabel) }
 
         var calBtn: NSButton?
         if SportCal.canAdd(match) {
@@ -196,33 +200,56 @@ final class ScheduleCardView: NSView {
             timeStack.addArrangedSubview(UI.label(text: status, font: .systemFont(ofSize: 11.5), color: c, alignment: .right))
         }
 
-        let row = NSStackView(views: [dateBox, main, timeStack])
-        row.orientation = .horizontal
-        row.alignment = .top
-        row.spacing = 12
+        // 三列用显式约束定位（不再依赖 NSStackView.fill 拉伸中间列）：
+        // 日期块固定在左、时间/比分固定在右，中间文本列填满两者之间的全部宽度，
+        // 避免多行备注只按固有窄宽折行、右侧空出一大块。
+        let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
-        row.distribution = .fill
-        row.setCustomSpacing(14, after: dateBox)
-        main.setContentHuggingPriority(NSLayoutConstraint.Priority(249), for: .horizontal)
-        main.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         card.addSubview(row)
+        main.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(dateBox)
+        row.addSubview(main)
+        row.addSubview(timeStack)
+        rightStack = timeStack
+        main.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        main.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        for l in [titleLabel, venueLabel, noteLabel] {
+        for l in [titleLabel, venueLabel] {
             l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
-        wrapLabels = [titleLabel, venueLabel, noteLabel]
+        wrapLabels = [titleLabel, venueLabel]
         mainStack = main
-        // 标签钉到 main 宽：折行按可用宽（而非标签自身内容宽），标题不被错误折行、备注行高估准
+        // 标签钉到 main 宽：折行按可用宽（而非标签自身内容宽），标题不被错误折行、行高估准
         titleLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true
         if !(match.venue ?? "").isEmpty { venueLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true }
-        if !(match.note ?? "").isEmpty { noteLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true }
+
+        // 文字列宽由 layout() 按卡片实际宽显式写入（初始给个保底值），
+        // 不再用 trailing 链 + >=120：多行标签堆栈在 0 宽量高阶段会把该链打断并停在固有窄宽。
+        let textWidth = main.widthAnchor.constraint(equalToConstant: 220)
+        textWidth.priority = .required
+        textWidth.isActive = true
+        textWidthConstraint = textWidth
+
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
             row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
             row.topAnchor.constraint(equalTo: card.topAnchor, constant: 13),
             row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -13),
-            main.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
+
+            dateBox.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+            dateBox.topAnchor.constraint(equalTo: row.topAnchor),
+
+            timeStack.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+            timeStack.topAnchor.constraint(equalTo: row.topAnchor),
+
+            main.leadingAnchor.constraint(equalTo: dateBox.trailingAnchor, constant: 14),
+            main.topAnchor.constraint(equalTo: row.topAnchor),
+            main.bottomAnchor.constraint(equalTo: row.bottomAnchor),
         ])
+        // 与右栏保留间距（高优先级，极端窄宽下可让步，不与显式宽度硬冲突）
+        let gap = main.trailingAnchor.constraint(lessThanOrEqualTo: timeStack.leadingAnchor, constant: -12)
+        gap.priority = .defaultHigh
+        gap.isActive = true
         calBtn?.leadingAnchor.constraint(equalTo: main.leadingAnchor).isActive = true
 
         applyLook()
@@ -239,12 +266,20 @@ final class ScheduleCardView: NSView {
     }
 
     override func layout() {
-        super.layout()
-        guard let w = mainStack?.bounds.width, w > 1 else { return }
-        for l in wrapLabels where abs(w - l.preferredMaxLayoutWidth) > 0.5 {
-            l.preferredMaxLayoutWidth = w
-            l.invalidateIntrinsicContentSize()
+        // 先按卡片真实宽度算出中间文字列宽并回写多行标签折行宽，再让系统解约束，
+        // 保证量高与显示同宽、标题/场馆不会停在固有窄宽上提前换行。
+        if bounds.width > 1, mainStack != nil {
+            let rightW = rightStack?.fittingSize.width ?? 56
+            let textW = max(120, bounds.width - 28 - dateColumnWidth - 14 - 12 - rightW)
+            if abs((textWidthConstraint?.constant ?? 0) - textW) > 0.5 {
+                textWidthConstraint?.constant = textW
+            }
+            for l in wrapLabels where abs(textW - l.preferredMaxLayoutWidth) > 0.5 {
+                l.preferredMaxLayoutWidth = textW
+                l.invalidateIntrinsicContentSize()
+            }
         }
+        super.layout()
     }
 
     override func mouseEntered(with event: NSEvent) { hovered = true }
@@ -318,6 +353,9 @@ final class PpScheduleCardView: NSView {
     /// 多行标签按真实显示宽折行（同赛程卡，避免沿用 600pt 导致行高估偏、文字被裁）
     private var wrapLabels: [NSTextField] = []
     private weak var mainStack: NSStackView?
+    private weak var rightStack: NSStackView?
+    private var textWidthConstraint: NSLayoutConstraint?
+    private let dateColumnWidth: CGFloat = 58
     private static let cardRadius: CGFloat = 14
 
     private func applyLook() {
@@ -399,12 +437,12 @@ final class PpScheduleCardView: NSView {
             tagRow.addArrangedSubview(UI.label(text: group, font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, lines: 1))
         }
 
-        let titleLabel = UI.label(text: pp.name ?? "", font: .systemFont(ofSize: 15, weight: .semibold), lines: 2)
-        let venueLabel = UI.label(text: pp.venue, font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, lines: 2)
-        let noteLabel = UI.label(text: SportText.clip(pp.note ?? "", 90), font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor, lines: 2)
+        let titleLabel = UI.label(text: pp.name ?? "", font: .systemFont(ofSize: 15, weight: .semibold), lines: 0)
+        let venueLabel = UI.label(text: pp.venue, font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, lines: 0)
+        // 与足/篮赛程卡一致：卡片不铺长备注，完整内容点开详情查看
         let finalsText = (pp.finals ?? []).compactMap { $0.label }.joined(separator: "；")
-        let finalsLabel = UI.label(text: finalsText.isEmpty ? "" : "决赛：" + SportText.clip(finalsText, 80),
-                                   font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor, lines: 2)
+        let finalsLabel = UI.label(text: finalsText.isEmpty ? "" : "决赛：" + finalsText,
+                                   font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor, lines: 0)
 
         let main = NSStackView()
         main.orientation = .vertical
@@ -413,7 +451,6 @@ final class PpScheduleCardView: NSView {
         main.addArrangedSubview(tagRow)
         main.addArrangedSubview(titleLabel)
         if !(pp.venue ?? "").isEmpty { main.addArrangedSubview(venueLabel) }
-        if !(pp.note ?? "").isEmpty { main.addArrangedSubview(noteLabel) }
         if !finalsText.isEmpty { main.addArrangedSubview(finalsLabel) }
 
         // 右：状态 + 赛期
@@ -436,33 +473,50 @@ final class PpScheduleCardView: NSView {
             side.addArrangedSubview(UI.label(text: rangeText, font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor, alignment: .right))
         }
 
-        let row = NSStackView(views: [dateBox, main, side])
-        row.orientation = .horizontal
-        row.alignment = .top
-        row.spacing = 12
+        // 与赛程卡一致：显式三列约束，中间文本列填满日期块与右侧赛期之间的宽度
+        let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
-        row.distribution = .fill
-        row.setCustomSpacing(14, after: dateBox)
-        main.setContentHuggingPriority(NSLayoutConstraint.Priority(249), for: .horizontal)
-        main.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         card.addSubview(row)
+        main.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(dateBox)
+        row.addSubview(main)
+        row.addSubview(side)
+        rightStack = side
+        main.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        main.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        for l in [titleLabel, venueLabel, noteLabel, finalsLabel] {
+        for l in [titleLabel, venueLabel, finalsLabel] {
             l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
-        wrapLabels = [titleLabel, venueLabel, noteLabel, finalsLabel]
+        wrapLabels = [titleLabel, venueLabel, finalsLabel]
         mainStack = main
         titleLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true
         if !(pp.venue ?? "").isEmpty { venueLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true }
-        if !(pp.note ?? "").isEmpty { noteLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true }
         if !finalsText.isEmpty { finalsLabel.widthAnchor.constraint(equalTo: main.widthAnchor).isActive = true }
+
+        let textWidth = main.widthAnchor.constraint(equalToConstant: 220)
+        textWidth.isActive = true
+        textWidthConstraint = textWidth
+
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
             row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
             row.topAnchor.constraint(equalTo: card.topAnchor, constant: 13),
             row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -13),
-            main.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
+
+            dateBox.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+            dateBox.topAnchor.constraint(equalTo: row.topAnchor),
+
+            side.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+            side.topAnchor.constraint(equalTo: row.topAnchor),
+
+            main.leadingAnchor.constraint(equalTo: dateBox.trailingAnchor, constant: 14),
+            main.topAnchor.constraint(equalTo: row.topAnchor),
+            main.bottomAnchor.constraint(equalTo: row.bottomAnchor),
         ])
+        let gap = main.trailingAnchor.constraint(lessThanOrEqualTo: side.leadingAnchor, constant: -12)
+        gap.priority = .defaultHigh
+        gap.isActive = true
 
         applyLook()
         addTrackingArea(NSTrackingArea(rect: .zero,
@@ -476,12 +530,18 @@ final class PpScheduleCardView: NSView {
         applyLook()
     }
     override func layout() {
-        super.layout()
-        guard let w = mainStack?.bounds.width, w > 1 else { return }
-        for l in wrapLabels where abs(w - l.preferredMaxLayoutWidth) > 0.5 {
-            l.preferredMaxLayoutWidth = w
-            l.invalidateIntrinsicContentSize()
+        if bounds.width > 1, mainStack != nil {
+            let rightW = rightStack?.fittingSize.width ?? 72
+            let textW = max(120, bounds.width - 28 - dateColumnWidth - 14 - 12 - rightW)
+            if abs((textWidthConstraint?.constant ?? 0) - textW) > 0.5 {
+                textWidthConstraint?.constant = textW
+            }
+            for l in wrapLabels where abs(textW - l.preferredMaxLayoutWidth) > 0.5 {
+                l.preferredMaxLayoutWidth = textW
+                l.invalidateIntrinsicContentSize()
+            }
         }
+        super.layout()
     }
     override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) { hovered = false }

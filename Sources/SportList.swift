@@ -14,6 +14,8 @@ enum SportStyle {
     static let inset: CGFloat = 4
     /// 最新消息每行的固定宽度：宽窗口下不再一路铺到栏尾，窄窗口自动收窄
     static let newsWidth: CGFloat = 640
+    /// 赛程/乒乓/排名等面板的内容列宽：与 PanelContainer 的宽屏上限、新闻大标题列对齐
+    static let panelWidth: CGFloat = 840
     static let rowSpacing: CGFloat = 4
 }
 

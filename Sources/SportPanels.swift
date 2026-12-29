@@ -78,6 +78,9 @@ private func measureDetached(_ v: NSView, width: CGFloat) -> CGFloat {
     v.translatesAutoresizingMaskIntoConstraints = false
     let tmp = v.widthAnchor.constraint(equalToConstant: width)
     tmp.isActive = true
+    // 多行标签要在拿到真实宽度后回写 preferredMaxLayoutWidth 并刷新固有高度，
+    // 全文备注行数多，单次布局可能仍按旧宽度算高，连续两遍再取 fittingSize。
+    v.layoutSubtreeIfNeeded()
     v.layoutSubtreeIfNeeded()
     let h = v.fittingSize.height
     tmp.isActive = false
@@ -97,12 +100,20 @@ final class SportManualList: NSView {
         NSSize(width: NSView.noIntrinsicMetric, height: contentHeight)
     }
 
+    /// 列表尚未布局（bounds 为 0）时的兜底行宽：不能用 0 宽建卡，
+    /// 否则卡片内部多行标签/固定列在 0 宽下约束无解，求解器打断约束后拉不回正常宽度。
+    private func resolvedWidth(_ explicit: CGFloat?) -> CGFloat {
+        let bw = bounds.width > 1 ? bounds.width : SportStyle.panelWidth
+        if let explicit { return min(explicit, bw > 1 ? bw : explicit) }
+        return bw
+    }
+
     func append(_ v: NSView, height: CGFloat, width: CGFloat? = nil) {
         v.translatesAutoresizingMaskIntoConstraints = true
         rows.append(Row(view: v, height: height, width: width))
         addSubview(v)
         // 先给一个暂定位置，真正的 y 由 layout 统一排
-        let w = width.map { min($0, bounds.width) } ?? bounds.width
+        let w = resolvedWidth(width)
         v.frame = NSRect(x: 0, y: 0, width: w, height: height)
         invalidateIntrinsicContentSize()
         needsLayout = true
@@ -118,8 +129,9 @@ final class SportManualList: NSView {
     override func layout() {
         super.layout()
         var y: CGFloat = 0
+        let bw = bounds.width > 1 ? bounds.width : SportStyle.panelWidth
         for r in rows {
-            let w = r.width.map { min($0, bounds.width) } ?? bounds.width
+            let w = r.width.map { min($0, bw) } ?? bw
             r.view.frame = NSRect(x: 0, y: y, width: w, height: r.height)
             y += r.height
         }
@@ -283,7 +295,7 @@ final class SchedulePanel: NSView, GrowableSportPanel {
         let data = DataStore.shared.matches(for: nav)
         guard !data.isEmpty else {
             let v = UI.label(text: "暂无赛程数据", color: .secondaryLabelColor)
-            list.append(v, height: measureDetached(v, width: max(bounds.width, 320)))
+            list.append(v, height: measureDetached(v, width: max(bounds.width, SportStyle.panelWidth)))
             renderSquad()
             return
         }
@@ -332,7 +344,7 @@ final class SchedulePanel: NSView, GrowableSportPanel {
         let end = min(renderedCount + step, nodes.count)
         batch = 0
         guard renderedCount < end else { return 0 }
-        let rowW = list.frame.width > 1 ? list.frame.width : max(bounds.width, 320)
+        let rowW = list.frame.width > 1 ? list.frame.width : max(bounds.width, SportStyle.panelWidth)
         var added: CGFloat = 0
         for i in renderedCount..<end {
             switch nodes[i] {
@@ -409,9 +421,10 @@ final class SchedulePanel: NSView, GrowableSportPanel {
 
 final class PpPanel: NSView, GrowableSportPanel {
     private let onOpen: (PpEvent) -> Void
-    private var group = "wtt"
+    private var group: String = SportPpFilter.currentKey
     private let list = SportManualList()
-    private let groups: [(key: String, name: String)] = [("wtt", "WTT"), ("majors", "三大赛"), ("asianall", "世青赛、亚洲赛事")]
+    /// 标题行胶囊切换由 SwiftUI 宿主通过通知下发，这里持有观察者令牌
+    private var filterToken: NSObjectProtocol?
     /// 分批渲染状态（乒乓球赛事同样按段铺卡，先铺一屏再补）
     private var nodes: [SportListNode] = []
     private var renderedCount = 0
@@ -431,25 +444,32 @@ final class PpPanel: NSView, GrowableSportPanel {
             root.topAnchor.constraint(equalTo: topAnchor),
             root.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
-        let seg = GlassChipsBar(titles: groups.map { $0.name }, selected: 0)
-        seg.onSelect = { [weak self] i in self?.groupChanged(i) }
-        centerChips(seg, in: root)
+        // 分组胶囊已提到主界面标题行（与大标题同一行），面板内不再放胶囊，
+        // 这样列表首个分区头「即将开始」与 U 系列/足篮面板处于同一高度。
         list.translatesAutoresizingMaskIntoConstraints = false
         root.addArrangedSubview(list)
         list.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        filterToken = NotificationCenter.default.addObserver(
+            forName: .sportPpGroupChanged, object: nil, queue: .main
+        ) { [weak self] note in
+            let index = note.object as? Int ?? SportPpFilter.index
+            self?.applyGroup(index: index)
+        }
         render()
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private func groupChanged(_ index: Int) {
-        guard index >= 0, index < groups.count else { return }
-        group = groups[index].key
+    private func applyGroup(index: Int) {
+        let clamped = min(max(index, 0), SportPpFilter.groups.count - 1)
+        let key = SportPpFilter.groups[clamped].key
+        guard key != group else { return }
+        group = key
         render()
         notifyHost()
     }
 
     private var groupName: String {
-        groups.first { $0.key == group }?.name ?? ""
+        SportPpFilter.name(for: group)
     }
 
     private func render() {
@@ -458,7 +478,7 @@ final class PpPanel: NSView, GrowableSportPanel {
             .sorted { ($0.start ?? "") < ($1.start ?? "") }
         guard !items.isEmpty else {
             let v = UI.label(text: "该分组暂无赛事", color: .secondaryLabelColor)
-            list.append(v, height: measureDetached(v, width: max(bounds.width, 320)))
+            list.append(v, height: measureDetached(v, width: max(bounds.width, SportStyle.panelWidth)))
             return
         }
 
@@ -501,7 +521,7 @@ final class PpPanel: NSView, GrowableSportPanel {
         let end = min(renderedCount + step, nodes.count)
         batch = 0
         guard renderedCount < end else { return 0 }
-        let rowW = list.frame.width > 1 ? list.frame.width : max(bounds.width, 320)
+        let rowW = list.frame.width > 1 ? list.frame.width : max(bounds.width, SportStyle.panelWidth)
         var added: CGFloat = 0
         for i in renderedCount..<end {
             switch nodes[i] {
@@ -640,4 +660,39 @@ func centerChips(_ seg: GlassChipsBar, in parent: NSStackView) {
         seg.topAnchor.constraint(equalTo: box.topAnchor),
         seg.bottomAnchor.constraint(equalTo: box.bottomAnchor),
     ])
+}
+
+// MARK: - 乒乓顶部分组筛选（标题行胶囊与 AppKit 面板共享同一份选中状态）
+
+extension Notification.Name {
+    /// 标题行乒乓分组胶囊切换；object 为新的分组下标 Int
+    static let sportPpGroupChanged = Notification.Name("sportPpGroupChanged")
+}
+
+enum SportPpFilter {
+    static let groups: [(key: String, name: String)] = [
+        ("wtt", "WTT"),
+        ("majors", "三大赛"),
+        ("asianall", "世青赛、亚洲赛事"),
+    ]
+
+    private static let indexKey = "sport.pp.groupIndex"
+
+    static var index: Int {
+        get {
+            let i = UserDefaults.standard.integer(forKey: indexKey)
+            return min(max(i, 0), groups.count - 1)
+        }
+        set {
+            let i = min(max(newValue, 0), groups.count - 1)
+            UserDefaults.standard.set(i, forKey: indexKey)
+            NotificationCenter.default.post(name: .sportPpGroupChanged, object: i)
+        }
+    }
+
+    static var currentKey: String { groups[index].key }
+
+    static func name(for key: String) -> String {
+        groups.first { $0.key == key }?.name ?? ""
+    }
 }

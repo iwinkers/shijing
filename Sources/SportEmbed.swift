@@ -222,12 +222,38 @@ final class SportPanelHost: NSView {
 /// 手动布局的文档视图：面板按可视宽度铺满，高度取自约束系统，避免 NSStackView 压缩宽度
 final class PanelContainer: NSView {
     private var panel: NSView?
-    private let inset: CGFloat = 28
+    /// 内容列最大宽度，与新闻 / 体育最新消息的 SwiftUI 列（840）一致
+    private static let maxContentWidth: CGFloat = 840
+    /// 窄窗口时内容列距两侧的最小边距，与 SwiftUI 的 .padding(.horizontal, 26) 一致
+    private static let edgePadding: CGFloat = 26
+    /// 极窄窗口下保留的最小内容宽度，避免面板内部约束被压垮
+    private static let minContentWidth: CGFloat = 320
+    /// 面板顶部 / 底部留白（总文档高 = 顶距 + 面板高 + 底距）
+    private let topInset: CGFloat = 20
+    private let bottomInset: CGFloat = 28
     /// 上次排版结果：宽度和高度都没变就不用重新量高度（Auto Layout 测量很贵）
     private var lastWidth: CGFloat = 0
     private var lastHeight: CGFloat = 0
 
     override var isFlipped: Bool { true }
+
+    /// 给定容器宽度，返回与新闻列对齐的内容列宽：宽屏封顶 840，窄屏保留 26pt 边距（下限 320）。
+    private func contentWidth(for containerWidth: CGFloat) -> CGFloat {
+        min(max(containerWidth - Self.edgePadding * 2, Self.minContentWidth),
+            Self.maxContentWidth)
+    }
+
+    /// 内容列在容器内水平居中；窄屏列宽吃满时等价于左缘 26pt。
+    private func contentX(for containerWidth: CGFloat, width w: CGFloat) -> CGFloat {
+        (containerWidth - w) / 2
+    }
+
+    /// 统一的面板落位矩形：水平居中限宽，顶部留白固定，高度由调用方给定。
+    private func panelFrame(containerWidth: CGFloat, height: CGFloat) -> NSRect {
+        let w = contentWidth(for: containerWidth)
+        return NSRect(x: contentX(for: containerWidth, width: w),
+                      y: topInset, width: w, height: height)
+    }
 
     override func layout() {
         super.layout()
@@ -259,12 +285,13 @@ final class PanelContainer: NSView {
         panel = v
         v.translatesAutoresizingMaskIntoConstraints = true
         addSubview(v)
-        let w = max(bounds.width - inset * 2, 320)
+        let w = contentWidth(for: bounds.width)
         // 命中缓存：宽度没变就直接按它自己量好的高度挂回去（以前这里错用了上一个面板的容器高度）
         if abs(v.frame.width - w) < 0.5, v.frame.height > 10, bounds.width > 0 {
-            v.frame = NSRect(x: inset, y: 20, width: w, height: v.frame.height)
+            let h = v.frame.height
+            v.frame = panelFrame(containerWidth: bounds.width, height: h)
             lastWidth = bounds.width
-            lastHeight = v.frame.height + 48
+            lastHeight = h + topInset + bottomInset
             setFrameSize(NSSize(width: bounds.width, height: lastHeight))
             return
         }
@@ -276,8 +303,8 @@ final class PanelContainer: NSView {
     func grow(by delta: CGFloat) {
         guard let p = panel, delta > 0, bounds.width > 0 else { return }
         let h = max(p.frame.height, 10) + delta
-        p.frame = NSRect(x: inset, y: 20, width: p.frame.width, height: h)
-        let total = h + 48
+        p.frame = panelFrame(containerWidth: bounds.width, height: h)
+        let total = h + topInset + bottomInset
         lastWidth = bounds.width
         lastHeight = total
         setFrameSize(NSSize(width: bounds.width, height: total))
@@ -286,22 +313,24 @@ final class PanelContainer: NSView {
     /// 后台预热：把面板按当前可视宽度先量一遍高度，真切换时 restorePanel 直接命中
     func warm(_ v: NSView) {
         guard bounds.width > 0 else { return }
-        let w = max(bounds.width - inset * 2, 320)
+        let w = contentWidth(for: bounds.width)
+        let x = contentX(for: bounds.width, width: w)
         v.translatesAutoresizingMaskIntoConstraints = true
-        v.frame = NSRect(x: inset, y: 20, width: w, height: max(v.frame.height, 10))
+        v.frame = NSRect(x: x, y: topInset, width: w, height: max(v.frame.height, 10))
         v.layoutSubtreeIfNeeded()
-        v.frame = NSRect(x: inset, y: 20, width: w, height: max(v.fittingSize.height, 10))
+        v.frame = NSRect(x: x, y: topInset, width: w, height: max(v.fittingSize.height, 10))
     }
 
     func relayout(width: CGFloat) {
         guard let p = panel, width > 0 else { return }
-        let w = max(width - inset * 2, 320)
-        p.frame = NSRect(x: inset, y: 20, width: w, height: max(p.frame.height, 10))
+        let w = contentWidth(for: width)
+        let x = contentX(for: width, width: w)
+        p.frame = NSRect(x: x, y: topInset, width: w, height: max(p.frame.height, 10))
         p.layoutSubtreeIfNeeded()
         let h = max(p.fittingSize.height, 10)
-        p.frame = NSRect(x: inset, y: 20, width: w, height: h)
+        p.frame = NSRect(x: x, y: topInset, width: w, height: h)
 
-        let total = h + 48
+        let total = h + topInset + bottomInset
         guard abs(lastWidth - width) > 0.5 || abs(lastHeight - total) > 0.5 else { return }
         lastWidth = width
         lastHeight = total
