@@ -1,12 +1,12 @@
 {
-  "version": "1.77.26",
-  "dmg": "https://aka.doubaocdn.com/s/i4S2lPOLTl",
-  "size": 8580885,
-  "sha256": "0609fe83180a9abc970592f10156988ac70edc37a3bd452992b8344a84cf34ab",
-  "published": "2026-12-29",
-  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.26/shijing-1.77.26.dmg",
+  "version": "1.77.27",
+  "dmg": "https://aka.doubaocdn.com/s/M6YgxJJbDc",
+  "size": 8259980,
+  "sha256": "b37d9676cf638705f060b5fb006ea981b84d797e166dd955ea21b5ad20be2d33",
+  "published": "2026-12-31",
+  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.27/shijing-1.77.27.dmg",
   "mirrors": [
-    "https://aka.doubaocdn.com/s/i4S2lPOLTl"
+    "https://aka.doubaocdn.com/s/M6YgxJJbDc"
   ],
-  "notes": "体育各栏目统一840列宽与左上角大标题；最新消息和乒乓分组胶囊移至标题行居中，各赛程分区头高度对齐；赛程卡文字用满列宽不再提前截断，移除卡片冗长战报（详情可看全文）；修复体育消息已读角标；重做赛程详情页排版（顶部空白、键名被压、内容重复、按钮贴边与窗口透明）"
+  "notes": "侧边栏版本号颜色与「少年先生的电台」统一为次级灰色，显示更清晰"
 }

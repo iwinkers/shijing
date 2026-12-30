@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.77.26"
+    static let appVersion = "1.77.27"
 }
 
 // MARK: - 根视图
@@ -613,7 +613,7 @@ struct VersionLabel: View {
             Text(versionText)
                 .font(.system(size: 11.5))
                 .monospacedDigit()
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .contentShape(Rectangle())
         }
