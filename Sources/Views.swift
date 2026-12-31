@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.77.30"
+    static let appVersion = "1.77.31"
 }
 
 // MARK: - 根视图
@@ -1289,16 +1289,21 @@ struct BrandIcon: View {
 
     /// 图标按外观缓存：BrandHeader 随云状态重绘，不必每次 body 都从磁盘读 PNG
     private static var iconCache: [String: NSImage] = [:]
+    private static var fallbackTrimmed: NSImage?
 
     private var image: NSImage? {
         let name = colorScheme == .dark ? "AppIconDark" : "AppIconLight"
         if let cached = Self.iconCache[name] { return cached }
         if let url = Bundle.main.url(forResource: name, withExtension: "png"),
            let img = NSImage(contentsOf: url) {
-            Self.iconCache[name] = img
-            return img
+            let trimmed = img.trimmingTransparentBorder()
+            Self.iconCache[name] = trimmed
+            return trimmed
         }
-        return NSApp.applicationIconImage
+        if Self.fallbackTrimmed == nil {
+            Self.fallbackTrimmed = NSApp.applicationIconImage?.trimmingTransparentBorder()
+        }
+        return Self.fallbackTrimmed
     }
 
     var body: some View {
@@ -1308,5 +1313,36 @@ struct BrandIcon: View {
             .aspectRatio(contentMode: .fit)
             .frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous))
+    }
+}
+
+private extension NSImage {
+    /// 裁掉四周完全透明的边距，使不透明内容紧贴显示框；扫不到内容或无 alpha 时原样返回。
+    func trimmingTransparentBorder() -> NSImage {
+        guard let cg = cgImage(forProposedRect: nil, context: nil, hints: nil) else { return self }
+        let w = cg.width, h = cg.height
+        guard w > 0, h > 0,
+              let provider = cg.dataProvider,
+              let data = provider.data,
+              let base = CFDataGetBytePtr(data) else { return self }
+        let bpp = cg.bitsPerPixel / 8
+        let stride = cg.bytesPerRow
+        let hasAlpha = cg.bitsPerPixel > 24
+        var minX = w, minY = h, maxX = -1, maxY = -1
+        for y in 0..<h {
+            let row = base.advanced(by: y * stride)
+            for x in 0..<w {
+                let px = row.advanced(by: x * bpp)
+                let alpha: UInt8 = hasAlpha ? px[bpp - 1] : 255
+                if alpha > 8 {
+                    minX = min(minX, x); maxX = max(maxX, x)
+                    minY = min(minY, y); maxY = max(maxY, y)
+                }
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return self }
+        let crop = CGRect(x: minX, y: h - maxY - 1, width: maxX - minX + 1, height: maxY - minY + 1)
+        guard let cropped = cg.cropping(to: crop) else { return self }
+        return NSImage(cgImage: cropped, size: NSSize(width: cropped.width, height: cropped.height))
     }
 }
