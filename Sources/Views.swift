@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.77.29"
+    static let appVersion = "1.77.30"
 }
 
 // MARK: - 根视图
@@ -120,7 +120,7 @@ struct RootView: View {
 
     private var sidebar: some View {
         SidebarView(selection: $selectedCategory)
-            .navigationSplitViewColumnWidth(232)
+            .navigationSplitViewColumnWidth(246)
     }
 
     /// 栏目主界面左上角的栏目名大标题：与下方内容列左缘对齐。
@@ -321,7 +321,7 @@ struct SidebarView: View {
                         }
                 }
             } header: {
-                Text("新闻").font(.system(size: 11.5))
+                Text("新闻").font(.subheadline).fontWeight(.semibold).foregroundStyle(.secondary)
             }
 
             Section {
@@ -342,7 +342,7 @@ struct SidebarView: View {
                     }
                 }
             } header: {
-                Text("体育").font(.system(size: 11.5))
+                Text("体育").font(.subheadline).fontWeight(.semibold).foregroundStyle(.secondary)
             }
 
             Section {
@@ -375,7 +375,7 @@ struct SidebarView: View {
                 }
             } header: {
                 HStack(spacing: 0) {
-                    Text("RSS").font(.system(size: 11.5))
+                    Text("RSS").font(.subheadline).fontWeight(.semibold).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
@@ -413,11 +413,6 @@ struct SidebarView: View {
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
         .modifier(GlassCapsule())
-        // 焦点在搜索框时给一圈淡描边，替代版本号上那个系统焦点框
-        .overlay(
-            Capsule().strokeBorder(Theme.accent.opacity(searchFocused ? 0.55 : 0), lineWidth: 1.4)
-        )
-        .animation(.easeOut(duration: 0.12), value: searchFocused)
     }
 }
 
@@ -566,20 +561,21 @@ struct BrandHeader: View {
             .focusable(false)
             .help("打开设置")
             .accessibilityLabel("打开设置")
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("市井")
                     .font(.system(size: 19.5, weight: .semibold))
                 // 版本号仍在「市井」下面；本身不接收焦点，启动时的焦点交给搜索框
                 VersionLabel()
             }
+            .frame(minHeight: 40)
             Spacer(minLength: 0)
             Button {
                 cloud.syncNow()
             } label: {
                 Image(systemName: cloudSymbol)
-                    .font(.system(size: 13))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -611,7 +607,7 @@ struct VersionLabel: View {
             UpdateChecker.check()
         } label: {
             Text(versionText)
-                .font(.system(size: 11.5))
+                .font(.system(size: 12))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
