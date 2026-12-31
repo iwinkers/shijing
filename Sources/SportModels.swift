@@ -275,7 +275,7 @@ final class DataStore {
                 }
             }
             guard let root = bestRoot else { return }
-            let oldCount = self.news.count
+            let oldNews = self.news
             self.apply(root: root)
             // 体育数据换新：桌面小组件快照同步重写并让系统重排时间线
             if let fresh = bestData {
@@ -283,13 +283,52 @@ final class DataStore {
             }
             NotificationCenter.default.post(name: .sportDataUpdated, object: nil)
             NSLog("✓ 体育数据已更新到 %@（%d 条）", DateParsing.stamp.string(from: bestStamp), self.news.count)
-            // 体育栏目有内容变动就通知一声，切回 App 也能立刻知道新战报到了
-            let added = max(0, self.news.count - oldCount)
-            let body = added > 0
-                ? "最新消息新增 \(added) 条，共 \(self.news.count) 条（更新至 \(DateParsing.stamp.string(from: bestStamp))）"
-                : "最新消息内容已更新，共 \(self.news.count) 条（更新至 \(DateParsing.stamp.string(from: bestStamp))）"
-            Notifier.shared.post(key: "sport", title: "市井 · 体育有更新", body: body)
+            // 通知按条目指纹计算实际新增；删除旧稿、修订正文或数组净变化都不影响新增数。
+            let added = DataStore.addedNewsCount(from: oldNews, to: self.news)
+            if added > 0 {
+                Notifier.shared.post(key: "sport", title: "市井 · 体育有更新",
+                                     body: "新增 \(added) 条消息")
+            }
         }
+    }
+
+    /// 计算新数据中实际多出的体育消息条数。
+    /// 用多重集合而不是 Set：同一标题/日期若在数据里出现多次，重复条目也能按次数计入。
+    static func addedNewsCount(from old: [News], to new: [News]) -> Int {
+        var remaining: [String: Int] = [:]
+        remaining.reserveCapacity(old.count)
+        for item in old {
+            let key = newsIdentity(item)
+            remaining[key, default: 0] += 1
+        }
+
+        var added = 0
+        for item in new {
+            let key = newsIdentity(item)
+            if let count = remaining[key], count > 0 {
+                remaining[key] = count - 1
+            } else {
+                added += 1
+            }
+        }
+        return added
+    }
+
+    /// 体育消息的稳定身份：优先用日期（精确到天）+ 归一化标题；两者缺失时才退回链接。
+    /// 不直接用数组下标或总条数，避免删除旧稿、插入排序变化造成误判。
+    static func newsIdentity(_ item: News) -> String {
+        let day = String((item.date ?? "").prefix(10))
+        let title = (item.title ?? "")
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined()
+
+        if !day.isEmpty || !title.isEmpty {
+            return "dt|\(day)|\(title)"
+        }
+
+        let url = (item.url ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return "url|\(url)"
     }
 
     /// NEWS 数组的内容指纹：条数 + 排序后标题串的 FNV 哈希，日期相同也能识别出追加/修订

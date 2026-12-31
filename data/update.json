@@ -1,12 +1,12 @@
 {
-  "version": "1.77.28",
-  "dmg": "https://aka.doubaocdn.com/s/KBCIu1BZKn",
-  "size": 8260793,
-  "sha256": "dc919e0a849c4dc4199c0e535c70cecd64fab188d00410e01dfa34db76b8850f",
+  "version": "1.77.29",
+  "dmg": "https://aka.doubaocdn.com/s/63PThWPxOz",
+  "size": 8109966,
+  "sha256": "99acaf7f892c956f4760db6688b2ad3dfedb876fc67a26b4057d07e4ccc22d7f",
   "published": "2026-12-31",
-  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.28/shijing-1.77.28.dmg",
+  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.29/shijing-1.77.29.dmg",
   "mirrors": [
-    "https://aka.doubaocdn.com/s/KBCIu1BZKn"
+    "https://aka.doubaocdn.com/s/63PThWPxOz"
   ],
-  "notes": "修复应用内更新后通知权限被重新申请：更新改为原地合并覆盖，不再先删除整个 App；通知授权仅在首次未决定时请求，已允许或拒绝后不重复弹窗"
+  "notes": "精简设置面板并统一字体；更新通知只显示本次新增消息数；体育新增按条目指纹计算，避免数组总数变化造成误报"
 }

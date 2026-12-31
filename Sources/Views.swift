@@ -46,7 +46,7 @@ enum Theme {
     })
 
     static let siteURL = URL(string: "https://4kqhmdv8xdwku.doubaoapps.com/app/app_17gjh1j9yke")!
-    static let appVersion = "1.77.28"
+    static let appVersion = "1.77.29"
 }
 
 // MARK: - 根视图
@@ -1004,7 +1004,6 @@ struct SyncSheet: View {
     @ObservedObject private var cloud = CloudSync.shared
     @ObservedObject private var appearance = WindowStyle.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var urlText = ""
     @State private var autoSync = NewsStore.shared.autoSyncEnabled
     /// 体育数据换新后 ticking 一下，让「体育更新至」跟着重算
     @State private var sportTick = 0
@@ -1021,37 +1020,61 @@ struct SyncSheet: View {
         return DateParsing.fullLabel.string(from: d)
     }
 
+    private var librarySummary: String {
+        let last = store.lastSync.map(Self.compactTime.string(from:)) ?? "未拉取"
+        return "\(store.items.count) 条 · \(last)"
+    }
+
+    private var showsSyncError: Bool {
+        let status = store.status
+        return status.contains("失败") || status.contains("错误")
+            || status.contains("无法") || status.contains("请先")
+    }
+
+    private static let compactTime: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日 HH:mm"
+        return formatter
+    }()
+
+    private static let rowFont: Font = .system(size: 13)
+
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            Text("侧边栏不透明度")
-                                .font(.system(size: 13, weight: .semibold))
-                            Spacer(minLength: 8)
-                            Text("\(Int((appearance.sidebarOpacity * 100).rounded()))%")
-                                .font(.system(size: 12))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
+                Section("外观") {
+                    HStack(spacing: 10) {
+                        Text("侧边栏不透明度")
+                            .font(Self.rowFont)
+                            .fixedSize()
                         Slider(value: Binding(get: { appearance.sidebarOpacity },
                                               set: { appearance.sidebarOpacity = $0 }),
                                in: 0...1)
                             .controlSize(.small)
-                        Text("0% 侧栏几乎全透明、只剩系统毛玻璃，桌面最清楚；100% 色板盖满、侧栏最实。")
-                            .font(.system(size: 11.5))
+                        Text("\(Int((appearance.sidebarOpacity * 100).rounded()))%")
+                            .font(Self.rowFont)
+                            .monospacedDigit()
                             .foregroundStyle(.secondary)
+                            .frame(width: 38, alignment: .trailing)
+                    }
+                }
+
+                Section {
+                    LabeledContent("新闻", value: newsFreshText)
+                        .font(Self.rowFont)
+                    LabeledContent("体育", value: sportFreshText)
+                        .font(Self.rowFont)
+                    if showsSyncError {
+                        Text(store.status)
+                            .font(Self.rowFont)
+                            .foregroundStyle(.red)
+                            .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.vertical, 2)
                 } header: {
-                    Text("外观")
-                }
-                Section {
-                    LabeledContent("新闻更新至", value: newsFreshText)
-                    LabeledContent("体育更新至", value: sportFreshText)
                     HStack {
+                        Text("数据更新")
                         Spacer()
                         Button("立即刷新") {
                             store.syncFromURL()
@@ -1059,63 +1082,40 @@ struct SyncSheet: View {
                         }
                         .controlSize(.small)
                     }
-                    Text(store.status.isEmpty ? "点「立即刷新」检查一次新内容。" : store.status)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } header: {
-                    Text("数据更新")
-                } footer: {
-                    Text("新闻和体育各自显示库里最新的一天。「立即刷新」会把新闻云数据源和体育数据都重新拉一遍，不用再回侧栏点。")
                 }
-                Section {
-                    TextField("同步源地址", text: $urlText,
-                              prompt: Text("https://example.com/news.json"))
-                } footer: {
-                    Text("填写一个可直接下载的 JSON 地址（新闻数组，或含 items / data / records 字段的对象）。保存后点工具栏的「同步」从该地址拉取并合并进本地库。")
-                }
-                Section {
-                    Toggle("自动同步云数据源", isOn: $autoSync)
-                    LabeledContent("上次拉取", value: store.lastSync.map { DateParsing.fullLabel.string(from: $0) } ?? "还没拉过")
-                    LabeledContent("本地库", value: "\(store.items.count) 条")
-                } header: {
-                    Text("云数据源")
-                } footer: {
-                    Text("打开后，App 启动时会拉一次，之后每 3 小时拉一次，把网站当天发布的新闻合并进来；没网或地址失效只更新状态行，不打断阅读。")
-                }
-                Section {
-                    Toggle("通过 iCloud 同步", isOn: Binding(
-                        get: { cloud.enabled },
-                        set: { cloud.setEnabled($0) }
-                    ))
-                    LabeledContent("状态", value: cloud.statusLine)
-                    LabeledContent("同步目录") {
-                        Text(cloud.folderURL?.path ?? "未找到 iCloud 云盘")
-                            .font(.caption)
+
+                Section("同步") {
+                    Toggle("自动同步", isOn: $autoSync)
+                        .font(Self.rowFont)
+                    LabeledContent("本地库", value: librarySummary)
+                        .font(Self.rowFont)
+                    HStack(spacing: 10) {
+                        Text("iCloud 同步")
+                            .font(Self.rowFont)
+                            .fixedSize()
+                        Spacer(minLength: 8)
+                        Text(cloud.statusLine)
+                            .font(Self.rowFont)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
+                        Toggle("", isOn: Binding(
+                            get: { cloud.enabled },
+                            set: { cloud.setEnabled($0) }
+                        ))
+                        .labelsHidden()
                     }
-                } header: {
-                    Text("iCloud")
-                } footer: {
-                    Text("新闻库与已读状态会写进 iCloud 云盘「市井」文件夹，登录同一 Apple ID 的其他 Mac 打开本应用即自动合并；新闻只增不丢，已读状态按最后一次操作取新。")
-                }
-                Section {
-                    LabeledContent("本地库", value: "\(store.items.count) 条")
+                    .help(cloud.folderURL?.path ?? "未找到 iCloud 云盘")
                 }
             }
             .formStyle(.grouped)
+
             Divider()
 
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("保存并同步") {
-                    store.syncURL = urlText
-                    store.persistSyncURL()
+                Button("保存并刷新") {
                     store.setAutoSync(autoSync)
                     dismiss()
                     store.syncFromURL()
@@ -1124,11 +1124,10 @@ struct SyncSheet: View {
             }
             .padding(12)
         }
-        .frame(width: 480, height: 792)
+        .frame(width: 460, height: 398)
         .onReceive(NotificationCenter.default.publisher(for: .sportDataUpdated)) { _ in
             sportTick += 1
         }
-        .onAppear { urlText = store.syncURL }
     }
 }
 

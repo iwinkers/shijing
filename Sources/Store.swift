@@ -455,7 +455,7 @@ final class NewsStore: ObservableObject {
             // 新闻栏目有新内容就发一条系统通知，别让人错过
             if added > 0 {
                 Notifier.shared.post(key: "news", title: "市井 · 新闻有更新",
-                                     body: "新增 \(added) 条，共 \(self.items.count) 条")
+                                     body: "新增 \(added) 条消息")
             }
         }
     }
