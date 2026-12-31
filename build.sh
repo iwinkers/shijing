@@ -10,7 +10,7 @@ rm -rf build
 mkdir -p "${BUNDLE}/Contents/MacOS" "${BUNDLE}/Contents/Resources"
 
 echo "▸ 编译 Swift 源码"
-swiftc -O -parse-as-library \
+swiftc -disable-sandbox -O -parse-as-library \
   -target arm64-apple-macosx15.0 \
   -o "${BUNDLE}/Contents/MacOS/${BIN}" \
   Sources/*.swift
@@ -58,7 +58,7 @@ APPEX="${BUNDLE}/Contents/PlugIns/ShijingWidget.appex"
 mkdir -p "${APPEX}/Contents/MacOS"
 # -parse-as-library + 链接入口 _NSExtensionMain：扩展进程由 ExtensionFoundation 引导，
 # 不能让 Swift 生成普通 main，否则启动即 SIGTRAP
-swiftc -O -parse-as-library \
+swiftc -disable-sandbox -O -parse-as-library \
   -target arm64-apple-macosx15.0 \
   -framework WidgetKit -framework SwiftUI -framework AppKit -framework Foundation \
   -Xlinker -e -Xlinker _NSExtensionMain \

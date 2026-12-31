@@ -414,10 +414,13 @@ enum UpdateChecker {
         exec >> /tmp/shijing-update.log 2>&1
         sleep 1.6
         for pid in $(pgrep -x Shijing); do kill "$pid" 2>/dev/null; done
-        sleep 0.6
-        rm -rf "\(dest)"
-        /usr/bin/ditto "\(stagedApp.path)" "\(dest)"
+        sleep 0.8
+        # 不删除整个 .app：原地合并覆盖。删包会被系统当成卸载，通知/TCC 授权可能被清掉。
+        mkdir -p "\(dest)"
+        /bin/cp -Rf "\(stagedApp.path)/." "\(dest)/"
         /usr/bin/xattr -dr com.apple.quarantine "\(dest)" 2>/dev/null
+        INSTALLED_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "\(dest)/Contents/Info.plist" 2>/dev/null)
+        echo "installed version: $INSTALLED_VER"
         /usr/bin/open "\(dest)"
         """
         let scriptURL = URL(fileURLWithPath: NSTemporaryDirectory())

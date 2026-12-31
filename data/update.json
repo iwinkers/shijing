@@ -1,12 +1,12 @@
 {
-  "version": "1.77.27",
-  "dmg": "https://aka.doubaocdn.com/s/M6YgxJJbDc",
-  "size": 8259980,
-  "sha256": "b37d9676cf638705f060b5fb006ea981b84d797e166dd955ea21b5ad20be2d33",
+  "version": "1.77.28",
+  "dmg": "https://aka.doubaocdn.com/s/KBCIu1BZKn",
+  "size": 8260793,
+  "sha256": "dc919e0a849c4dc4199c0e535c70cecd64fab188d00410e01dfa34db76b8850f",
   "published": "2026-12-31",
-  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.27/shijing-1.77.27.dmg",
+  "url": "https://github.com/iwinkers/shijing/releases/download/v1.77.28/shijing-1.77.28.dmg",
   "mirrors": [
-    "https://aka.doubaocdn.com/s/M6YgxJJbDc"
+    "https://aka.doubaocdn.com/s/KBCIu1BZKn"
   ],
-  "notes": "侧边栏版本号颜色与「少年先生的电台」统一为次级灰色，显示更清晰"
+  "notes": "修复应用内更新后通知权限被重新申请：更新改为原地合并覆盖，不再先删除整个 App；通知授权仅在首次未决定时请求，已允许或拒绝后不重复弹窗"
 }

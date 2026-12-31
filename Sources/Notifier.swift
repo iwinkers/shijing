@@ -14,9 +14,16 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         asked = true
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.requestAuthorization(options: [.alert, .sound]) { granted, err in
-            if let err { NSLog("✗ 通知授权失败：%@", err.localizedDescription) }
-            NSLog("通知授权：%@", granted ? "已允许" : "被拒绝")
+        center.getNotificationSettings { settings in
+            // 已决定（允许/拒绝）后不再重复弹请求；只有首次未决定时申请。
+            guard settings.authorizationStatus == .notDetermined else {
+                NSLog("通知授权状态：%ld（无需再次申请）", settings.authorizationStatus.rawValue)
+                return
+            }
+            center.requestAuthorization(options: [.alert, .sound]) { granted, err in
+                if let err { NSLog("✗ 通知授权失败：%@", err.localizedDescription) }
+                NSLog("通知授权：%@", granted ? "已允许" : "被拒绝")
+            }
         }
     }
 
