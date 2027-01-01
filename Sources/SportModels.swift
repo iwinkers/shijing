@@ -181,6 +181,15 @@ final class DataStore {
     ]
     private var isRefreshingRemote = false
     private var lastRemoteAttempt: Date = .distantPast
+    /// 首次成功连上体育数据源前，相对内置包的历史差异只用于建立基线，不发更新通知。
+    private var remoteBaselineSeeded = UserDefaults.standard.bool(forKey: "sportRemoteBaselineSeeded.v1")
+    private static let cacheURL: URL? = {
+        let fm = FileManager.default
+        guard let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("市井", isDirectory: true) else { return nil }
+        try? fm.createDirectory(at: base, withIntermediateDirectories: true)
+        return base.appendingPathComponent("sport-cache.json")
+    }()
     /// 队名带国旗的结果缓存：队名高度重复，后缀剥离循环不必每次重跑（仅主线程调用）
     private var flaggedCache: [String: String] = [:]
 
@@ -188,12 +197,37 @@ final class DataStore {
 
     private func load() {
         guard let url = Bundle.main.url(forResource: "data", withExtension: "json", subdirectory: "data"),
-              let data = try? Data(contentsOf: url) else {
+              let bundleData = try? Data(contentsOf: url) else {
             NSLog("✗ data.json 未找到"); return
         }
-        if !apply(data) { NSLog("✗ data.json 解析失败"); return }
-        // 桌面小组件：先用内置数据垫一份快照，远端拉到新数据后会再覆盖
-        DispatchQueue.global(qos: .utility).async { writeSportWidgetSnapshot(sportJSON: data) }
+
+        // 上次成功拉取的远端包比安装包内置数据新时，优先用本地缓存，
+        // 避免每次冷启动都把“内置旧包 → 线上累计差异”误判成本次新增。
+        var selectedData = bundleData
+        if let cacheURL = Self.cacheURL,
+           let cacheData = try? Data(contentsOf: cacheURL),
+           let bundleRoot = Self.rootObject(from: bundleData),
+           let cacheRoot = Self.rootObject(from: cacheData) {
+            let bundleStamp = Self.latestNewsDate(in: bundleRoot)
+            let cacheStamp = Self.latestNewsDate(in: cacheRoot)
+            let sameDayButChanged = cacheStamp == bundleStamp && cacheStamp > .distantPast
+                && Self.newsSignature(in: cacheRoot) != Self.newsSignature(in: bundleRoot)
+            if cacheStamp > bundleStamp || sameDayButChanged {
+                selectedData = cacheData
+            }
+        }
+
+        if !apply(selectedData) { NSLog("✗ data.json 解析失败"); return }
+        // 缓存缺失或损坏时也把当前选中的内置/缓存数据落盘，保证后续有稳定的本地比较基线。
+        if let cacheURL = Self.cacheURL {
+            try? selectedData.write(to: cacheURL, options: .atomic)
+        }
+        // 桌面小组件：先用当前数据垫一份快照，远端拉到新数据后会再覆盖
+        DispatchQueue.global(qos: .utility).async { writeSportWidgetSnapshot(sportJSON: selectedData) }
+    }
+
+    private static func rootObject(from data: Data) -> [String: JSONValue]? {
+        try? JSONDecoder().decode([String: JSONValue].self, from: data)
     }
 
     /// 解码整包数据并替换内存里的内容；成功返回 true
@@ -249,11 +283,14 @@ final class DataStore {
         if !force, Date().timeIntervalSince(lastRemoteAttempt) < 10 * 60 { return }
         isRefreshingRemote = true
         lastRemoteAttempt = Date()
+        // 首次成功连接远端前，远端相对内置包的差异是历史累计内容，只建立基线，不弹通知。
+        let suppressInitialDeltaNotification = !remoteBaselineSeeded
         Task { @MainActor in
             defer { self.isRefreshingRemote = false }
             var bestRoot: [String: JSONValue]?
             var bestData: Data?
             var bestStamp = self.newsStamp
+            var receivedValidResponse = false
             let currentSignature = self.newsSignature
             await withTaskGroup(of: Data.self) { group in
                 for url in DataStore.remoteURLs {
@@ -262,6 +299,7 @@ final class DataStore {
                 for await data in group where !data.isEmpty {
                     guard let root = try? JSONDecoder().decode([String: JSONValue].self, from: data)
                     else { continue }
+                    receivedValidResponse = true
                     let stamp = DataStore.latestNewsDate(in: root)
                     // 日期更新，或同一天又追加了条目（指纹变了）都要替换，
                     // 否则当天的新稿子会被「日期不比手上新」挡掉
@@ -274,20 +312,29 @@ final class DataStore {
                     }
                 }
             }
+            if receivedValidResponse && !self.remoteBaselineSeeded {
+                self.remoteBaselineSeeded = true
+                UserDefaults.standard.set(true, forKey: "sportRemoteBaselineSeeded.v1")
+            }
             guard let root = bestRoot else { return }
             let oldNews = self.news
             self.apply(root: root)
-            // 体育数据换新：桌面小组件快照同步重写并让系统重排时间线
+            // 体育数据换新：持久化远端包，下次冷启动以它为基线；桌面小组件快照同步重写。
             if let fresh = bestData {
+                if let cacheURL = Self.cacheURL {
+                    try? fresh.write(to: cacheURL, options: .atomic)
+                }
                 DispatchQueue.global(qos: .utility).async { writeSportWidgetSnapshot(sportJSON: fresh) }
             }
             NotificationCenter.default.post(name: .sportDataUpdated, object: nil)
             NSLog("✓ 体育数据已更新到 %@（%d 条）", DateParsing.stamp.string(from: bestStamp), self.news.count)
             // 通知按条目指纹计算实际新增；删除旧稿、修订正文或数组净变化都不影响新增数。
             let added = DataStore.addedNewsCount(from: oldNews, to: self.news)
-            if added > 0 {
+            if added > 0 && !suppressInitialDeltaNotification {
                 Notifier.shared.post(key: "sport", title: "市井 · 体育有更新",
                                      body: "新增 \(added) 条消息")
+            } else if added > 0 {
+                NSLog("体育首次建立远端基线，忽略历史差异 %d 条通知", added)
             }
         }
     }

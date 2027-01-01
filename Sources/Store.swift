@@ -275,6 +275,10 @@ final class NewsStore: ObservableObject {
     @discardableResult
     func pruneExpired() -> Int {
         let cutoff = Self.retentionCutoff
+        let expiredKeys = Set(items.compactMap { item -> String? in
+            guard let date = item.date, date < cutoff else { return nil }
+            return item.stableKey
+        })
         let before = items.count
         // 日期解析失败的条目保留，避免格式异常导致误删
         items = items.filter { item in
@@ -283,16 +287,18 @@ final class NewsStore: ObservableObject {
         }
         let removed = before - items.count
         guard removed > 0 else { return 0 }
-        // 已读记录只保留仍在库里的 id
-        let live = Set(items.map(\.id))
-        let stale = Set(readStamps.keys).union(unreadStamps.keys).subtracting(live)
-        if !stale.isEmpty {
-            for id in stale {
-                readStamps.removeValue(forKey: id)
-                unreadStamps.removeValue(forKey: id)
+        // 已读状态按 stableKey 存储，且同一份 read.json 还包含体育消息键；
+        // 只能精确删除本次过期新闻的键，不能用服务端 id 集合整体相减。
+        if !expiredKeys.isEmpty {
+            var readChanged = false
+            for key in expiredKeys {
+                if readStamps.removeValue(forKey: key) != nil { readChanged = true }
+                if unreadStamps.removeValue(forKey: key) != nil { readChanged = true }
             }
-            recomputeReadIDs()
-            saveRead()
+            if readChanged {
+                recomputeReadIDs()
+                saveRead()
+            }
         }
         status = "已清理 \(removed) 条过期内容，共 \(items.count) 条"
         return removed
@@ -306,7 +312,9 @@ final class NewsStore: ObservableObject {
         var map: [String: NewsItem] = [:]
         for it in items { map[Self.key(it)] = it }
         var added = 0
-        for it in incoming {
+        // 远端整包可能仍带着已过保留期的旧稿。它们随后会被 pruneExpired 清掉，
+        // 不能在清理前计入“新增”，否则跨月后每次同步都会把同一批旧稿误报一次。
+        for it in incoming where Self.isWithinRetention(it) {
             let k = Self.key(it)
             if map[k] == nil { added += 1 }
             map[k] = it
@@ -320,6 +328,11 @@ final class NewsStore: ObservableObject {
     }
 
     private static func key(_ it: NewsItem) -> String { it.dedupeKey }
+
+    private static func isWithinRetention(_ it: NewsItem) -> Bool {
+        guard let date = it.date else { return true }
+        return date >= retentionCutoff
+    }
 
     // MARK: 云同步支撑（供 CloudSync 调用）
 
@@ -349,7 +362,7 @@ final class NewsStore: ObservableObject {
         for it in items { map[Self.key(it)] = it }
         var added = 0
         var replaced = false
-        for it in incoming {
+        for it in incoming where Self.isWithinRetention(it) {
             let k = Self.key(it)
             if let old = map[k] {
                 if Self.isRicher(it, than: old) {
